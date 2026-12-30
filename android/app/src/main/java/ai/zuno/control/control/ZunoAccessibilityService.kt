@@ -1,0 +1,269 @@
+package ai.zuno.control.control
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.content.Intent
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Bundle
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import ai.zuno.control.BridgeUiState
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+class ZunoAccessibilityService : AccessibilityService() {
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .pingInterval(25, TimeUnit.SECONDS)
+            .build()
+    }
+    private var deviceSocket: WebSocket? = null
+    private val nodeCache = mutableMapOf<String, AccessibilityNodeInfo>()
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        activeInstance = this
+        BridgeUiState.update("Erişilebilirlik hazır · MCP bekleniyor")
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Content is read only when the paired MCP client explicitly requests it.
+    }
+
+    override fun onInterrupt() {
+        disconnect()
+    }
+
+    override fun onDestroy() {
+        disconnect()
+        if (activeInstance === this) activeInstance = null
+        super.onDestroy()
+    }
+
+    fun connect(url: String, token: String) {
+        disconnect()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        BridgeUiState.update("MCP sunucusuna bağlanıyor…")
+        deviceSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                deviceSocket = webSocket
+                BridgeUiState.update("MCP sunucusuna bağlı")
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                handleSocketMessage(webSocket, text)
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                BridgeUiState.update("Bağlantı kapatılıyor")
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (deviceSocket === webSocket) deviceSocket = null
+                BridgeUiState.update("Bağlantı kesildi")
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (deviceSocket === webSocket) deviceSocket = null
+                BridgeUiState.update("Bağlantı hatası: " + (t.message ?: "bilinmiyor"))
+            }
+        })
+    }
+
+    fun disconnect() {
+        deviceSocket?.close(1000, "User disconnected")
+        deviceSocket = null
+        BridgeUiState.update("Bağlantı kurulmadı")
+    }
+
+    private fun handleSocketMessage(socket: WebSocket, raw: String) {
+        val request = try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            return
+        }
+        if (request.optString("type") != "request") return
+
+        val id = request.optString("id")
+        val action = request.optString("action")
+        val args = request.optJSONObject("args") ?: JSONObject()
+        val response = try {
+            val result = executeAction(action, args)
+            JSONObject()
+                .put("type", "response")
+                .put("id", id)
+                .put("ok", result.optBoolean("ok"))
+                .put("data", result.opt("data") ?: JSONObject.NULL)
+                .put("error", result.opt("error") ?: JSONObject.NULL)
+        } catch (error: Exception) {
+            JSONObject()
+                .put("type", "response")
+                .put("id", id)
+                .put("ok", false)
+                .put("error", error.message ?: "ACTION_FAILED")
+        }
+        socket.send(response.toString())
+    }
+
+    private fun executeAction(action: String, args: JSONObject): JSONObject {
+        return when (action) {
+            "get_ui_tree" -> success(readUiTree())
+            "tap" -> tapNode(args.optString("node_id"))
+            "swipe" -> swipe(args)
+            "type_text" -> typeText(args.optString("text"))
+            "press_back" -> success(JSONObject().put("performed", performGlobalAction(GLOBAL_ACTION_BACK)))
+            "open_app" -> openApp(args.optString("package_name"))
+            "wait_for_screen" -> {
+                Thread.sleep(args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L))
+                success(readUiTree())
+            }
+            "screen_read" -> failure("SCREEN_CAPTURE_NOT_READY: screenshot transfer has not been implemented yet.")
+            else -> failure("UNKNOWN_ACTION")
+        }
+    }
+
+    private fun readUiTree(): JSONObject {
+        val root = rootInActiveWindow ?: return JSONObject()
+            .put("package", JSONObject.NULL)
+            .put("nodes", JSONArray())
+            .put("message", "No accessible active window.")
+
+        nodeCache.clear()
+        val nodes = JSONArray()
+        appendNode(root, "0", nodes, 0)
+        return JSONObject()
+            .put("package", root.packageName?.toString() ?: "unknown")
+            .put("node_count", nodes.length())
+            .put("nodes", nodes)
+    }
+
+    private fun appendNode(
+        node: AccessibilityNodeInfo,
+        path: String,
+        output: JSONArray,
+        depth: Int
+    ) {
+        if (output.length() >= MAX_NODES || depth > MAX_DEPTH) return
+
+        val id = "node:$path"
+        nodeCache[id] = node
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        val protected = node.isPassword || node.isEditable
+
+        val item = JSONObject()
+            .put("id", id)
+            .put("role", node.className?.toString() ?: "unknown")
+            .put("text", if (protected) "" else node.text?.toString()?.take(MAX_TEXT_LENGTH) ?: "")
+            .put("description", if (protected) "" else node.contentDescription?.toString()?.take(MAX_TEXT_LENGTH) ?: "")
+            .put("clickable", node.isClickable)
+            .put("scrollable", node.isScrollable)
+            .put("enabled", node.isEnabled)
+            .put("editable", node.isEditable)
+            .put("password", node.isPassword)
+            .put("bounds", JSONObject()
+                .put("left", bounds.left)
+                .put("top", bounds.top)
+                .put("right", bounds.right)
+                .put("bottom", bounds.bottom))
+        output.put(item)
+
+        for (index in 0 until node.childCount) {
+            if (output.length() >= MAX_NODES) break
+            val child = node.getChild(index) ?: continue
+            appendNode(child, "$path.$index", output, depth + 1)
+        }
+    }
+
+    private fun tapNode(id: String): JSONObject {
+        val node = nodeCache[id] ?: return failure("STALE_NODE_ID: request get_ui_tree again.")
+        if (!node.isEnabled || !node.isClickable) return failure("NODE_NOT_CLICKABLE")
+        return success(JSONObject().put("performed", node.performAction(AccessibilityNodeInfo.ACTION_CLICK)))
+    }
+
+    private fun swipe(args: JSONObject): JSONObject {
+        val metrics = resources.displayMetrics
+        val startX = (args.optDouble("start_x") * metrics.widthPixels).toFloat()
+        val startY = (args.optDouble("start_y") * metrics.heightPixels).toFloat()
+        val endX = (args.optDouble("end_x") * metrics.widthPixels).toFloat()
+        val endY = (args.optDouble("end_y") * metrics.heightPixels).toFloat()
+        val duration = args.optLong("duration_ms", 350L).coerceIn(100L, 2000L)
+
+        val path = Path().apply {
+            moveTo(startX, startY)
+            lineTo(endX, endY)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
+            .build()
+        return success(JSONObject().put("accepted", dispatchGesture(gesture, null, null)))
+    }
+
+    private fun typeText(text: String): JSONObject {
+        if (text.isBlank() || text.length > 2000) return failure("INVALID_TEXT")
+        val root = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: return failure("NO_FOCUSED_INPUT")
+        if (focused.isPassword) return failure("PASSWORD_FIELD_BLOCKED")
+        if (!focused.isEditable || !focused.isEnabled) return failure("FOCUSED_NODE_NOT_EDITABLE")
+
+        val bundle = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        return success(JSONObject().put(
+            "performed",
+            focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
+        ))
+    }
+
+    private fun openApp(packageName: String): JSONObject {
+        if (!PACKAGE_NAME.matches(packageName)) return failure("INVALID_PACKAGE_NAME")
+        val launchIntent: Intent = packageManager.getLaunchIntentForPackage(packageName)
+            ?: return failure("APP_NOT_FOUND_OR_NOT_VISIBLE")
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(launchIntent)
+        return success(JSONObject().put("launched", packageName))
+    }
+
+    private fun success(data: Any): JSONObject = JSONObject()
+        .put("ok", true)
+        .put("data", data)
+
+    private fun failure(error: String): JSONObject = JSONObject()
+        .put("ok", false)
+        .put("error", error)
+
+    companion object {
+        private const val MAX_NODES = 300
+        private const val MAX_DEPTH = 18
+        private const val MAX_TEXT_LENGTH = 240
+        private val PACKAGE_NAME = Regex("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$")
+        @Volatile private var activeInstance: ZunoAccessibilityService? = null
+
+        fun connectFromActivity(context: Context, url: String, token: String) {
+            val service = activeInstance
+            if (service == null) {
+                BridgeUiState.update("Önce erişilebilirlik iznini etkinleştir")
+                return
+            }
+            service.connect(url, token)
+        }
+
+        fun disconnectFromActivity() {
+            activeInstance?.disconnect()
+        }
+    }
+}
