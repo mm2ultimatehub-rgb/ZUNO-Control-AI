@@ -1,0 +1,39 @@
+# Architecture
+
+## Components
+
+### Android device
+The Android app is the user-visible control point. The user turns on the Accessibility service manually in Android Settings. The service connects outward to the paired host using OkHttp WebSocket; the Android device does not open an inbound listener.
+
+The service handles a deliberately small command protocol:
+- get_ui_tree
+- tap
+- swipe
+- type_text
+- press_back
+- open_app
+- wait_for_screen
+- screen_read (returns not-ready until MediaProjection is implemented)
+
+### MCP host
+The Node.js process runs the MCP server over stdio and an authenticated WebSocket endpoint for the device. It keeps at most one Android socket open. MCP requests are correlated to Android responses with request IDs and expire after 15 seconds.
+
+The host's open_app tool requires an explicit package allowlist in ZUNO_ALLOWED_PACKAGES. The bridge uses a shared bearer token of at least 32 characters and compares it without a variable-time string comparison.
+
+### Skills
+Skills are concise operating policies for AI clients. They explain how to inspect before acting, use stable node IDs, verify results, avoid password fields, and ask the user before sensitive actions.
+
+## Request flow
+
+1. User opens the Android app and enables Accessibility in system settings.
+2. User configures the host URL and shared token, then connects.
+3. The MCP host starts its stdio server and its private device WebSocket listener.
+4. An MCP tool call is validated by the host, sent to the currently connected device, and answered using the matching request ID.
+5. The Android service executes the action through the platform Accessibility APIs and returns a compact JSON result.
+
+## Current limitations
+
+- One Android device per MCP host process.
+- No screenshot frames yet. Accessibility tree inspection cannot see arbitrary pixels, video, canvas-only content, or some custom-rendered controls.
+- The host currently exposes stdio MCP. A remotely hosted Streamable HTTP transport and deployment workflow are future work.
+- The shared token is entered each time and is not persisted by the Android app.
