@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">ZUNO Control AI</string>
+    <string name="accessibility_description">Reads visible interface structure and performs user-authorized actions for a paired AI controller.</string>
+</resources>
