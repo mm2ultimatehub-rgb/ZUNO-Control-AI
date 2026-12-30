@@ -51,13 +51,14 @@ class ZunoAccessibilityService : AccessibilityService() {
 
     fun connect(url: String, token: String) {
         disconnect()
-        val request = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $token")
-            .build()
+        try {
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .build()
 
-        BridgeUiState.update("MCP sunucusuna bağlanıyor…")
-        deviceSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
+            BridgeUiState.update("MCP sunucusuna bağlanıyor…")
+            deviceSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 deviceSocket = webSocket
                 BridgeUiState.update("MCP sunucusuna bağlı")
@@ -80,7 +81,10 @@ class ZunoAccessibilityService : AccessibilityService() {
                 if (deviceSocket === webSocket) deviceSocket = null
                 BridgeUiState.update("Bağlantı hatası: " + (t.message ?: "bilinmiyor"))
             }
-        })
+            })
+        } catch (error: Exception) {
+            BridgeUiState.update("Bağlantı hatası: " + (error.message ?: "geçersiz adres"))
+        }
     }
 
     fun disconnect() {
@@ -136,12 +140,12 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     private fun readUiTree(): JSONObject {
+        nodeCache.clear()
         val root = rootInActiveWindow ?: return JSONObject()
             .put("package", JSONObject.NULL)
             .put("nodes", JSONArray())
             .put("message", "No accessible active window.")
 
-        nodeCache.clear()
         val nodes = JSONArray()
         appendNode(root, "0", nodes, 0)
         return JSONObject()
