@@ -1,0 +1,159 @@
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createServer, type IncomingMessage } from "node:http";
+import { WebSocket, WebSocketServer } from "ws";
+
+export type DeviceResult =
+  | { ok: true; data: unknown }
+  | { ok: false; error: string };
+
+type PendingRequest = {
+  resolve: (result: DeviceResult) => void;
+  timeout: NodeJS.Timeout;
+};
+
+function safeTokenMatch(expected: string, received: string): boolean {
+  const left = Buffer.from(expected);
+  const right = Buffer.from(received);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/** The Android device initiates one authenticated socket to this MCP host. */
+export class DeviceBridge {
+  private socket: WebSocket | null = null;
+  private readonly pending = new Map<string, PendingRequest>();
+  private readonly httpServer = createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({
+        ok: true,
+        deviceConnected: this.isPaired(),
+        product: "ZUNO Control AI"
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end("Not found");
+  });
+  private readonly wsServer = new WebSocketServer({ noServer: true });
+  private readonly token: string;
+
+  constructor(
+    token: string,
+    private readonly host = "0.0.0.0",
+    private readonly port = 8787
+  ) {
+    if (token.length < 32) {
+      throw new Error("MCP_BRIDGE_TOKEN must contain at least 32 characters.");
+    }
+    this.token = token;
+
+    this.httpServer.on("upgrade", (request, socket, head) => {
+      if (!this.authorizeUpgrade(request)) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      if (this.isPaired()) {
+        socket.write("HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      this.wsServer.handleUpgrade(request, socket, head, (ws) => {
+        this.wsServer.emit("connection", ws, request);
+      });
+    });
+
+    this.wsServer.on("connection", (socket) => {
+      this.socket = socket;
+      process.stderr.write("[ZUNO] Android device connected.\n");
+      socket.on("message", (raw) => this.handleMessage(raw.toString()));
+      socket.on("close", () => {
+        if (this.socket === socket) this.socket = null;
+        this.failPending("DEVICE_DISCONNECTED");
+        process.stderr.write("[ZUNO] Android device disconnected.\n");
+      });
+      socket.on("error", () => {
+        if (this.socket === socket) this.socket = null;
+        this.failPending("DEVICE_SOCKET_ERROR");
+      });
+    });
+  }
+
+  private authorizeUpgrade(request: IncomingMessage): boolean {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname !== "/device") return false;
+    const authorization = request.headers.authorization ?? "";
+    const prefix = "Bearer ";
+    if (!authorization.startsWith(prefix)) return false;
+    return safeTokenMatch(this.token, authorization.slice(prefix.length));
+  }
+
+  async start(): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      this.httpServer.once("error", reject);
+      this.httpServer.listen(this.port, this.host, () => {
+        this.httpServer.removeListener("error", reject);
+        resolve();
+      });
+    });
+    process.stderr.write("[ZUNO] Device bridge listening on " + this.host + ":" + this.port + "\n");
+    process.stderr.write("[ZUNO] Android URL: ws://<HOST_LAN_IP>:" + this.port + "/device\n");
+  }
+
+  isPaired(): boolean {
+    return this.socket?.readyState === WebSocket.OPEN;
+  }
+
+  async request(action: string, args: Record<string, unknown>): Promise<DeviceResult> {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return { ok: false, error: "DEVICE_NOT_CONNECTED: connect the Android app first." };
+    }
+    const id = randomUUID();
+    return new Promise<DeviceResult>((resolve) => {
+      const timeout = setTimeout(() => {
+        this.pending.delete(id);
+        resolve({ ok: false, error: "DEVICE_REQUEST_TIMEOUT" });
+      }, 15_000);
+      this.pending.set(id, { resolve, timeout });
+      try {
+        socket.send(JSON.stringify({ type: "request", id, action, args }));
+      } catch {
+        clearTimeout(timeout);
+        this.pending.delete(id);
+        resolve({ ok: false, error: "DEVICE_SEND_FAILED" });
+      }
+    });
+  }
+
+  private handleMessage(raw: string): void {
+    let message: { type?: string; id?: string; ok?: boolean; data?: unknown; error?: string };
+    try {
+      message = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (message.type !== "response" || !message.id) return;
+    const pending = this.pending.get(message.id);
+    if (!pending) return;
+    clearTimeout(pending.timeout);
+    this.pending.delete(message.id);
+    pending.resolve(message.ok
+      ? { ok: true, data: message.data }
+      : { ok: false, error: message.error ?? "DEVICE_ACTION_FAILED" });
+  }
+
+  private failPending(error: string): void {
+    for (const [id, pending] of this.pending) {
+      clearTimeout(pending.timeout);
+      pending.resolve({ ok: false, error });
+      this.pending.delete(id);
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.failPending("BRIDGE_STOPPED");
+    this.socket?.close();
+    await new Promise<void>((resolve) => this.httpServer.close(() => resolve()));
+  }
+}
