@@ -18,7 +18,8 @@
 - [ ] Reconnect and connection health UI
 
 ## 0.4 — MCP client compatibility
-- [ ] Streamable HTTP transport with authentication for hosted MCP clients
+- [x] Streamable HTTP transport with bearer authentication for compatible hosted MCP clients
+- [ ] OAuth 2.1 authorization server flow for ChatGPT custom MCP connections
 - [ ] Deployment example behind HTTPS
 - [ ] Separate setup guides for ChatGPT and Claude
 - [ ] Device selection and multi-device pairing
