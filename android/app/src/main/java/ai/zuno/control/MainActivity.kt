@@ -3,6 +3,8 @@ package ai.zuno.control
 import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -127,8 +130,11 @@ private fun ZunoControlScreen() {
     val captureStatus by BridgeUiState.captureStatus.collectAsState()
     val captureActive = captureStatus.startsWith("Ekran paylaşımı açık") ||
         captureStatus == "Paylaşılan uygulama görünmüyor"
-    var serverUrl by remember { mutableStateOf("ws://192.168.1.10:8787/device") }
-    var sharedToken by remember { mutableStateOf("") }
+
+    var deviceUrl by remember { mutableStateOf("") }
+    var deviceToken by remember { mutableStateOf("") }
+    var mcpUrl by remember { mutableStateOf("") }
+    var claudeToken by remember { mutableStateOf("") }
     var accessEnabled by remember { mutableStateOf(isAccessibilityEnabled(context)) }
     var notificationEnabled by remember { mutableStateOf(isNotificationPermissionGranted(context)) }
     var feedback by remember { mutableStateOf("") }
@@ -158,212 +164,278 @@ private fun ZunoControlScreen() {
     ) {
         Surface(Modifier.fillMaxSize(), color = ZunoBackground) {
             Column(
-                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Column(
-                    Modifier.widthIn(max = 620.dp).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text("ZUNO", color = ZunoAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Text("Control AI", color = ZunoText, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
-                    Text("Yüzen bot hazır olduğunda ekranın üzerinde görünür. Mikrofon yalnızca botun mikrofon düğmesine dokununca açılır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
-                    Surface(
-                        color = ZunoSurface,
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, ZunoLine)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("AI bağlantı merkezi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            Text("Claude ve ChatGPT için ayrı kurulum yolları. Önce bilgisayardaki MCP sunucusunu çalıştır; ardından aşağıdan kullandığın istemciyi seç.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
-                            ClientConnectionGuide()
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("ZUNO", color = ZunoAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text("Control AI", color = ZunoText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Cihazını AI ile güvenli şekilde yönet.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Surface(
+                            color = if (connectionStatus.contains("bağlı", ignoreCase = true)) Color(0xFF173B37) else ZunoSurface,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, ZunoLine)
+                        ) {
+                            Text(
+                                if (connectionStatus.contains("bağlı", ignoreCase = true)) "● Çevrimiçi" else "● Beklemede",
+                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                color = if (connectionStatus.contains("bağlı", ignoreCase = true)) ZunoAccent else ZunoMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
                     }
 
                     Surface(
                         color = ZunoSurface,
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(22.dp),
                         border = BorderStroke(1.dp, ZunoLine)
                     ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("1 · Cihaz erişimi", style = MaterialTheme.typography.titleMedium)
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        Row(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = Color(0xFF1B3738),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                Text(
-                                    if (accessEnabled) "Erişilebilirlik açık" else "Erişilebilirlik kapalı",
-                                    color = if (accessEnabled) ZunoAccent else ZunoMuted
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("Z", color = ZunoAccent, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("Yüzen ZUNO botu", color = ZunoText, fontWeight = FontWeight.SemiBold)
+                                Text("Ekranın kenarındaki küçük botu aç; mikrofonla konuş veya kontrol panelini kullan.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+
+                    SectionHeading("Cihaz bağlantısı", "Telefonu MCP sunucusuna eşleştir.")
+                    Surface(
+                        color = ZunoSurface,
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, ZunoLine)
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("01", color = ZunoAccent, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Erişilebilirlik izni", color = ZunoText, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        if (accessEnabled) "Etkin · ZUNO ekrandaki öğelere erişebilir" else "Gerekli · Android ayarlarından etkinleştir",
+                                        color = if (accessEnabled) ZunoAccent else ZunoMuted,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
                                 OutlinedButton(
                                     onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                                    border = BorderStroke(1.dp, ZunoLine)
-                                ) { Text("Android ayarları") }
-                            }
-                            Text(
-                                "Bu özel Android izni, ekrandaki erişilebilir arayüz öğelerini okumak ve dokunma/kaydırma eylemlerini gerçekleştirmek içindir. Android ayarlarında ZUNO servisini sen etkinleştirirsin.",
-                                color = ZunoMuted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                "Android 13+ sürümünde APK elle kurulduğu için erişilebilirlik kilitliyse, uygulama bilgisindeki Kısıtlanmış ayarlara yalnızca bu APK'nın kaynağına güveniyorsan izin ver.",
-                                color = ZunoMuted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = Uri.parse("package:${context.packageName}")
-                                    }
-                                    context.startActivity(appInfo)
-                                },
-                                border = BorderStroke(1.dp, ZunoLine)
-                            ) { Text("Uygulama bilgisi") }
-                        }
-                    }
-
-                    Surface(
-                        color = ZunoSurface,
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, ZunoLine)
-                    ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("2 · Ekran paylaşımı", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                captureStatus,
-                                color = if (captureStatus.startsWith("Ekran paylaşımı açık")) ZunoAccent else ZunoMuted
-                            )
-                            Text(
-                                "Görsel okuma için Android'in kendi ekran paylaşım penceresi açılır. Paylaşımı başlatmadan önce hangi ekranın paylaşılacağını Android'de sen seçersin. Üstteki kalıcı bildirimden veya buradan durdurabilirsin.",
-                                color = ZunoMuted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                if (notificationEnabled) "Bildirim izni: açık" else "Bildirim izni: kapalı (isteğe bağlı)",
-                                color = ZunoMuted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (Build.VERSION.SDK_INT >= 33 && !notificationEnabled) {
-                                OutlinedButton(
-                                    onClick = { activity?.openNotificationSettings() },
-                                    modifier = Modifier.fillMaxWidth(),
                                     border = BorderStroke(1.dp, ZunoLine),
-                                    shape = RoundedCornerShape(16.dp)
-                                ) { Text("Bildirimleri etkinleştir · isteğe bağlı") }
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text(if (accessEnabled) "Ayarlar" else "Aç") }
                             }
-                            Button(
-                                onClick = { activity?.requestScreenCapture() },
-                                enabled = !captureActive,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = ZunoAccent,
-                                    contentColor = ZunoBackground,
-                                    disabledContainerColor = ZunoLine,
-                                    disabledContentColor = ZunoMuted
-                                ),
-                                shape = RoundedCornerShape(16.dp)
-                            ) {
-                                Text(if (captureActive) "Ekran paylaşımı zaten açık" else "Ekran paylaşımını başlat")
+                            if (!accessEnabled) {
+                                Text(
+                                    "Bu izin ekranı okuma ve dokunma özellikleri için gereklidir. Servisi yalnızca Android'in kendi ayar ekranından sen etkinleştirirsin.",
+                                    color = ZunoMuted,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                TextButton(
+                                    onClick = {
+                                        val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        }
+                                        context.startActivity(appInfo)
+                                    }
+                                ) { Text("Uygulama bilgisi / kısıtlanmış ayarlar") }
                             }
-                            OutlinedButton(
-                                onClick = { activity?.stopScreenCapture() },
-                                modifier = Modifier.fillMaxWidth(),
-                                border = BorderStroke(1.dp, ZunoLine),
-                                shape = RoundedCornerShape(16.dp)
-                            ) { Text("Ekran paylaşımını durdur") }
-                        }
-                    }
 
-                    Surface(
-                        color = ZunoSurface,
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, ZunoLine)
-                    ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("3 · MCP bilgisayarı", style = MaterialTheme.typography.titleMedium)
+                            HorizontalDivider(color = ZunoLine)
+
+                            Text("02 · Telefon sunucu adresi", color = ZunoText, fontWeight = FontWeight.SemiBold)
                             OutlinedTextField(
-                                value = serverUrl,
-                                onValueChange = { serverUrl = it },
+                                value = deviceUrl,
+                                onValueChange = { deviceUrl = it },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text("WebSocket adresi") },
-                                placeholder = { Text("ws://192.168.1.10:8787/device") }
+                                placeholder = { Text("wss://sunucu-adin.onrender.com/device") },
+                                trailingIcon = {
+                                    TextButton(
+                                        enabled = deviceUrl.isNotBlank(),
+                                        onClick = { copyToClipboard(context, "ZUNO device URL", deviceUrl) }
+                                    ) { Text("Kopyala") }
+                                }
                             )
                             OutlinedTextField(
-                                value = sharedToken,
-                                onValueChange = { sharedToken = it },
+                                value = deviceToken,
+                                onValueChange = { deviceToken = it },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
-                                label = { Text("Paylaşılan gizli anahtar") }
-                            )
-                            Text(
-                                "Anahtarı yalnızca kendi bilgisayarındaki MCP sunucusuyla eşleştir. Bu sürüm anahtarı uygulama kapanınca saklamaz. ws:// şifreli değildir; yalnızca güvendiğin yerel ağda kullan.",
-                                color = ZunoMuted,
-                                style = MaterialTheme.typography.bodySmall
+                                label = { Text("Cihaz anahtarı") },
+                                trailingIcon = {
+                                    TextButton(
+                                        enabled = deviceToken.isNotBlank(),
+                                        onClick = { copyToClipboard(context, "ZUNO device token", deviceToken) }
+                                    ) { Text("Kopyala") }
+                                }
                             )
                             Button(
                                 onClick = {
                                     feedback = when {
-                                        !accessEnabled -> "Önce Android ayarlarından erişilebilirlik iznini aç."
-                                        !isSafeBridgeUrl(serverUrl.trim()) ->
-                                            "wss:// kullan veya ws:// için özel LAN IP'si / .local adresi gir."
-                                        sharedToken.length < 32 -> "Gizli anahtar en az 32 karakter olmalı."
+                                        !accessEnabled -> "Önce Android erişilebilirlik iznini etkinleştir."
+                                        !isSafeBridgeUrl(deviceUrl.trim()) ->
+                                            "Geçerli WSS adresi veya özel ağdaki WS /device adresi gir."
+                                        deviceToken.length < 32 -> "Cihaz anahtarı en az 32 karakter olmalı."
                                         else -> {
-                                            ZunoAccessibilityService.connectFromActivity(context, serverUrl.trim(), sharedToken)
+                                            ZunoAccessibilityService.connectFromActivity(context, deviceUrl.trim(), deviceToken)
                                             "Bağlantı isteği gönderildi."
                                         }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = ZunoAccent, contentColor = ZunoBackground),
-                                shape = RoundedCornerShape(16.dp)
-                            ) { Text("MCP sunucusuna bağlan") }
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("Cihazı bağla", fontWeight = FontWeight.SemiBold) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Durum", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                                Spacer(Modifier.width(8.dp))
+                                Text(connectionStatus, color = ZunoText, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (feedback.isNotBlank()) {
+                                Text(feedback, color = ZunoAccent, style = MaterialTheme.typography.bodySmall)
+                            }
                             OutlinedButton(
                                 onClick = {
                                     ZunoAccessibilityService.disconnectFromActivity()
-                                    feedback = "Bağlantı kapatıldı."
+                                    feedback = "Cihaz bağlantısı kapatıldı."
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 border = BorderStroke(1.dp, ZunoLine),
-                                shape = RoundedCornerShape(16.dp)
+                                shape = RoundedCornerShape(14.dp)
                             ) { Text("Bağlantıyı kes") }
-                            OutlinedButton(
-                                onClick = {
-                                    ZunoAccessibilityService.disconnectFromActivity()
-                                    activity?.stopScreenCapture()
-                                    feedback = "Acil durdurma: MCP bağlantısı ve ekran paylaşımı kapatıldı."
-                                },
+                        }
+                    }
+
+                    SectionHeading("AI bağlantıları", "Her istemci için kendi kurulum bilgileri.")
+                    Surface(
+                        color = ZunoSurface,
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, ZunoLine)
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("MCP Server", color = ZunoText, fontWeight = FontWeight.SemiBold)
+                            Text("Bu adres AI uygulamasına verilir. Telefonun /device adresinden farklıdır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(
+                                value = mcpUrl,
+                                onValueChange = { mcpUrl = it },
                                 modifier = Modifier.fillMaxWidth(),
-                                border = BorderStroke(1.dp, Color(0xFFB65C5C)),
-                                shape = RoundedCornerShape(16.dp)
-                            ) { Text("Acil durdurma", color = Color(0xFFFFA0A0)) }
-                            Text("Durum: $connectionStatus", color = ZunoAccent)
-                            if (feedback.isNotBlank()) {
-                                Text(feedback, color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                                singleLine = true,
+                                label = { Text("HTTPS MCP adresi") },
+                                placeholder = { Text("https://sunucu-adin.onrender.com/mcp") },
+                                trailingIcon = {
+                                    TextButton(
+                                        enabled = mcpUrl.isNotBlank(),
+                                        onClick = { copyToClipboard(context, "ZUNO MCP URL", mcpUrl) }
+                                    ) { Text("Kopyala") }
+                                }
+                            )
+                            ClientConnectionGuide(
+                                mcpUrl = mcpUrl,
+                                onMcpUrlChange = { mcpUrl = it },
+                                claudeToken = claudeToken,
+                                onClaudeTokenChange = { claudeToken = it }
+                            )
+                        }
+                    }
+
+                    SectionHeading("Ekran paylaşımı", "Görüntü okuma için Android onayı gerekir.")
+                    Surface(
+                        color = ZunoSurface,
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, ZunoLine)
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                captureStatus,
+                                color = if (captureActive) ZunoAccent else ZunoMuted,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Button(
+                                onClick = { activity?.requestScreenCapture() },
+                                enabled = !captureActive,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = ZunoAccent, contentColor = ZunoBackground),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text(if (captureActive) "Ekran paylaşımı açık" else "Ekran paylaşımını başlat") }
+                            OutlinedButton(
+                                onClick = { activity?.stopScreenCapture() },
+                                enabled = captureActive,
+                                modifier = Modifier.fillMaxWidth(),
+                                border = BorderStroke(1.dp, ZunoLine),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("Ekran paylaşımını durdur") }
+                            if (Build.VERSION.SDK_INT >= 33 && !notificationEnabled) {
+                                TextButton(onClick = { activity?.openNotificationSettings() }) {
+                                    Text("Bildirim iznini aç (isteğe bağlı)")
+                                }
                             }
                         }
                     }
 
-                    Surface(
-                        color = ZunoSurface,
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, ZunoLine)
-                    ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("İzin özeti", style = MaterialTheme.typography.titleMedium)
-                            Text("• İnternet: uygulamanın bağlantı kurması için otomatik izin.", color = ZunoText)
-                            Text("• Erişilebilirlik: arayüzü okuma ve dokunma için sen etkinleştirirsin.", color = ZunoText)
-                            Text("• Ekran yakalama: her oturumda Android'in sistem onayı gerekir.", color = ZunoText)
-                            Text("• Bildirim: Android 13+ sürümlerde isteğe bağlı, oturum bilgisini görünür tutmak için.", color = ZunoText)
-                            Text("• Diğer uygulamaların üzerinde gösterme, dosyalar, kişiler, konum ve SMS izinleri istenmez.", color = ZunoText)
-                        }
-                    }
+                    OutlinedButton(
+                        onClick = {
+                            ZunoAccessibilityService.disconnectFromActivity()
+                            activity?.stopScreenCapture()
+                            feedback = "Acil durdurma: bağlantı ve ekran paylaşımı kapatıldı."
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, Color(0xFF754545)),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFA0A0))
+                    ) { Text("Acil durdurma") }
+
+                    Text(
+                        "Mikrofon yalnızca yüzen bottaki mikrofon düğmesine dokunduğunda açılır. Ekran paylaşımı da her oturumda Android onayı ister.",
+                        color = ZunoMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SectionHeading(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, color = ZunoText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(subtitle, color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun copyToClipboard(context: Context, label: String, value: String) {
+    if (value.isBlank()) return
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+    Toast.makeText(context, "Kopyalandı", Toast.LENGTH_SHORT).show()
 }
 
 private fun isAccessibilityEnabled(context: Context): Boolean {
@@ -414,8 +486,15 @@ private fun isSafeBridgeUrl(value: String): Boolean {
 
 
 @Composable
-private fun ClientConnectionGuide() {
+private fun ClientConnectionGuide(
+    mcpUrl: String,
+    onMcpUrlChange: (String) -> Unit,
+    claudeToken: String,
+    onClaudeTokenChange: (String) -> Unit
+) {
+    val context = LocalContext.current
     var selected by remember { mutableStateOf("claude") }
+
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
             selected = selected == "claude",
@@ -428,21 +507,62 @@ private fun ClientConnectionGuide() {
             label = { Text("ChatGPT") }
         )
     }
+
     if (selected == "claude") {
-        Text("Claude · iki bağlantı seçeneği", color = ZunoAccent, fontWeight = FontWeight.SemiBold)
-        Text("Claude Desktop (aynı bilgisayar)", color = ZunoText, fontWeight = FontWeight.Medium)
-        Text("En kolay yol: MCP sunucusunu bilgisayarında yerel stdio olarak çalıştır ve Claude Desktop MCP ayarına sunucuyu ekle. Bu yöntemde telefondaki WebSocket adresi Claude'a yapıştırılmaz; aynı MCP_BRIDGE_TOKEN bilgisayar sunucusu ve ZUNO uygulamasında kullanılır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
-        Text("Claude Web / uzak connector", color = ZunoText, fontWeight = FontWeight.Medium)
-        Text("Herkese açık HTTPS /mcp adresi ve ayrı MCP_HTTP_TOKEN gerekir. Claude yüzeyinin statik Bearer/API key kabul etmesi gerekir; OAuth isteyen yüzeylerde mevcut sunucu tek başına yeterli değildir.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+        Text("Claude · uzak MCP bağlantısı", color = ZunoAccent, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Claude'da Settings → Connectors → Add custom connector bölümünü aç. MCP adresini gir; kimlik doğrulamada API key seç ve anahtarı Authorization: Bearer olarak gönder.",
+            color = ZunoMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedTextField(
+            value = claudeToken,
+            onValueChange = onClaudeTokenChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            label = { Text("Claude API anahtarı") },
+            placeholder = { Text("MCP_CLAUDE_TOKEN") },
+            trailingIcon = {
+                TextButton(
+                    enabled = claudeToken.isNotBlank(),
+                    onClick = { copyToClipboard(context, "ZUNO Claude MCP token", claudeToken) }
+                ) { Text("Kopyala") }
+            }
+        )
+        Text(
+            "Claude Desktop, web ve mobilde uzak connector kullanabilir. Sunucunun genel internetten HTTPS/443 üzerinden erişilebilir olması gerekir.",
+            color = ZunoMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
+        TextButton(onClick = {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/settings/connectors")))
+        }) { Text("Claude bağlantı ayarlarını aç") }
     } else {
-        Text("ChatGPT · uzak MCP bağlantısı", color = ZunoAccent, fontWeight = FontWeight.SemiBold)
-        Text("ChatGPT'nin web sürümündeki desteklenen MCP bağlantı ayarından herkese açık HTTPS /mcp adresini ekle. MCP_HTTP_TOKEN yalnızca bağlantı ekranı API key / Bearer kimlik doğrulamasını sunuyorsa kullanılabilir.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
-        Text("Önemli", color = ZunoText, fontWeight = FontWeight.Medium)
-        Text("ws://192.168…:8787/device adresi ChatGPT MCP adresi değildir; yalnızca telefon ile bilgisayar arasındaki özel köprüdür. ChatGPT mobil uygulamasına bu adresi yapıştırarak bağlanamazsın. OAuth istenirse mevcut sürümde OAuth sunucusu henüz yoktur.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+        Text("ChatGPT · bağlantı gereksinimleri", color = ZunoAccent, fontWeight = FontWeight.SemiBold)
+        Text(
+            "ChatGPT'nin özel MCP bağlantıları şu an Business ve Enterprise/Edu çalışma alanlarında web üzerinden kullanılabiliyor. Kişisel Free hesapta bu bağlantı menüsü bulunmayabilir.",
+            color = ZunoMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            "ChatGPT'nin korumalı MCP akışı OAuth yetkilendirmesi ister. ZUNO'nun bu sürümündeki sabit Bearer anahtarı ChatGPT OAuth yerine geçmez; bu nedenle burada çalışan gibi görünen ama bağlanmayacak bir token alanı göstermiyorum.",
+            color = ZunoMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
+        TextButton(onClick = {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com")))
+        }) { Text("ChatGPT web'i aç") }
+        Text(
+            "MCP adresin hazır olduğunda aynı HTTPS /mcp adresi kullanılacak; ChatGPT OAuth desteği tamamlanmadan bağlantıyı etkin olarak işaretlemeyeceğiz.",
+            color = ZunoMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
     }
+
     Surface(color = ZunoBackground, shape = RoundedCornerShape(14.dp)) {
         Text(
-            "Güvenlik: Telefon köprüsü için MCP_BRIDGE_TOKEN, AI istemcisi için farklı MCP_HTTP_TOKEN kullan. Token'ları herkese açık paylaşma.",
+            "Güvenlik: MCP anahtarını cihaz anahtarından ayrı tut. Ekran okuma ve dokunma araçlarını yalnızca güvendiğin AI istemcilerine aç.",
             Modifier.padding(12.dp),
             color = ZunoMuted,
             style = MaterialTheme.typography.bodySmall
