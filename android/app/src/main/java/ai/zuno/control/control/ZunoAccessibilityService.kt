@@ -29,7 +29,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             .pingInterval(25, TimeUnit.SECONDS)
             .build()
     }
-    private var deviceSocket: WebSocket? = null
+    @Volatile private var deviceSocket: WebSocket? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val nodeCache = mutableMapOf<String, AccessibilityNodeInfo>()
     private var lastSnapshotPackage: String? = null
@@ -137,9 +137,9 @@ class ZunoAccessibilityService : AccessibilityService() {
 
         if (action == "wait_for_screen") {
             val delay = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
-            mainHandler.postDelayed(actionTask, delay)
+            mainHandler.postDelayed({ actionTask() }, delay)
         } else {
-            mainHandler.post(actionTask)
+            mainHandler.post { actionTask() }
         }
     }
 
