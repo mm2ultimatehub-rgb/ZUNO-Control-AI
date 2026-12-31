@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import ai.zuno.control.BridgeUiState
+import ai.zuno.control.capture.ScreenCaptureService
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -134,9 +135,30 @@ class ZunoAccessibilityService : AccessibilityService() {
                 Thread.sleep(args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L))
                 success(readUiTree())
             }
-            "screen_read" -> failure("SCREEN_CAPTURE_NOT_READY: screenshot transfer has not been implemented yet.")
+            "screen_read" -> readScreenImage()
             else -> failure("UNKNOWN_ACTION")
         }
+    }
+
+
+    private fun readScreenImage(): JSONObject {
+        var frame = ScreenCaptureService.latestFrame()
+        var attempts = 0
+        while (frame == null && attempts < 15) {
+            Thread.sleep(150L)
+            frame = ScreenCaptureService.latestFrame()
+            attempts += 1
+        }
+        if (frame == null) {
+            return failure("SCREEN_CAPTURE_NOT_ACTIVE: start Android screen sharing and approve the system prompt first.")
+        }
+
+        return success(
+            JSONObject()
+                .put("mimeType", "image/jpeg")
+                .put("data", frame.first)
+                .put("capturedAt", frame.second)
+        )
     }
 
     private fun readUiTree(): JSONObject {
