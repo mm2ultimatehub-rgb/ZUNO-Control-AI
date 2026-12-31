@@ -22,7 +22,6 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.util.Base64
 import ai.zuno.control.BridgeUiState
-import ai.zuno.control.MainActivity
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
@@ -97,7 +96,22 @@ class ScreenCaptureService : Service() {
         projectionCallback = object : MediaProjection.Callback() {
             override fun onStop() {
                 BridgeUiState.updateCapture("Ekran paylaşımı Android tarafından durduruldu")
-                stopCapture()
+                stopCapture(stopProjection = false)
+            }
+
+            override fun onCapturedContentResize(width: Int, height: Int) {
+                if (width > 0 && height > 0) {
+                    workerHandler?.post { resizeCaptureSurface(width, height) }
+                }
+            }
+
+            override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                if (!isVisible) {
+                    latestCapturedFrame = null
+                    BridgeUiState.updateCapture("Paylaşılan uygulama görünmüyor")
+                } else {
+                    BridgeUiState.updateCapture("Ekran paylaşımı açık · Android bildirimi etkin")
+                }
             }
         }
         activeProjection.registerCallback(projectionCallback!!, workerHandler)
@@ -125,6 +139,32 @@ class ScreenCaptureService : Service() {
         ) ?: throw IllegalStateException("Ekran yakalama yüzeyi oluşturulamadı.")
 
         BridgeUiState.updateCapture("Ekran paylaşımı açık · Android bildirimi etkin")
+    }
+
+    private fun resizeCaptureSurface(width: Int, height: Int) {
+        if (released || projection == null || width <= 0 || height <= 0) return
+
+        var nextReader: ImageReader? = null
+        try {
+            nextReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            nextReader.setOnImageAvailableListener({ source ->
+                processLatestImage(source)
+            }, workerHandler)
+
+            val display = virtualDisplay ?: return
+            display.resize(width, height, resources.displayMetrics.densityDpi)
+            display.setSurface(nextReader.surface)
+
+            val previousReader = imageReader
+            imageReader = nextReader
+            nextReader = null
+            previousReader?.setOnImageAvailableListener(null, null)
+            previousReader?.close()
+            latestCapturedFrame = null
+        } catch (_: Exception) {
+            nextReader?.close()
+            BridgeUiState.updateCapture("Ekran boyutu değiştirilemedi")
+        }
     }
 
     private fun processLatestImage(source: ImageReader) {
@@ -182,8 +222,10 @@ class ScreenCaptureService : Service() {
             }
 
             if (bytes.size <= MAX_FRAME_BYTES) {
-                latestFrameBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                latestFrameCapturedAt = System.currentTimeMillis()
+                latestCapturedFrame = CapturedFrame(
+                    Base64.encodeToString(bytes, Base64.NO_WRAP),
+                    System.currentTimeMillis()
+                )
             }
             output.close()
         } catch (_: Exception) {
@@ -247,15 +289,14 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    private fun stopCapture() {
+    private fun stopCapture(stopProjection: Boolean = true) {
         if (released) {
             stopSelf()
             return
         }
         released = true
 
-        latestFrameBase64 = null
-        latestFrameCapturedAt = 0L
+        latestCapturedFrame = null
 
         try {
             virtualDisplay?.release()
@@ -267,7 +308,7 @@ class ScreenCaptureService : Service() {
                 projection?.unregisterCallback(callback)
             }
             projectionCallback = null
-            projection?.stop()
+            if (stopProjection) projection?.stop()
             projection = null
         } catch (_: Exception) {
             // Cleanup continues below.
@@ -305,20 +346,12 @@ class ScreenCaptureService : Service() {
         private const val JPEG_QUALITY = 65
         private const val FRAME_INTERVAL_MS = 700L
 
-        @Volatile private var latestFrameBase64: String? = null
-        @Volatile private var latestFrameCapturedAt: Long = 0L
+        private data class CapturedFrame(val data: String, val capturedAt: Long)
+        @Volatile private var latestCapturedFrame: CapturedFrame? = null
 
         fun latestFrame(): Pair<String, Long>? {
-            val data = latestFrameBase64 ?: return null
-            return data to latestFrameCapturedAt
-        }
-
-        fun stop(context: Context) {
-            context.startService(
-                Intent(context, ScreenCaptureService::class.java).apply {
-                    action = ACTION_STOP
-                }
-            )
+            val frame = latestCapturedFrame ?: return null
+            return frame.data to frame.capturedAt
         }
     }
 }
