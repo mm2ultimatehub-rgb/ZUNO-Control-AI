@@ -8,3 +8,8 @@
 - Do not use blind coordinate taps. The current tap tool accepts node IDs only.
 - Never tap a final destructive, financial, messaging, publishing, or security action without the user's direct confirmation.
 - Verify the result after every interaction.
+
+- For a control that is visible in a fresh screen_read image but is not exposed in the accessibility tree, tap_at may be used with normalized coordinates relative to the active app window.
+- Never call tap_at without first obtaining a fresh screen_read image while the user-approved capture session is active.
+- Do not use tap_at to bypass an inaccessible or blocked control. If the action is destructive, financial, sends/publishes content, or changes account security, ask the device owner to perform it manually.
+- After tap_at, call get_ui_tree or screen_read again to verify what changed.
