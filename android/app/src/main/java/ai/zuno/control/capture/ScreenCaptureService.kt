@@ -298,21 +298,28 @@ class ScreenCaptureService : Service() {
 
         latestCapturedFrame = null
 
-        try {
-            virtualDisplay?.release()
-            virtualDisplay = null
-            imageReader?.setOnImageAvailableListener(null, null)
-            imageReader?.close()
-            imageReader = null
-            projectionCallback?.let { callback ->
-                projection?.unregisterCallback(callback)
-            }
-            projectionCallback = null
-            if (stopProjection) projection?.stop()
-            projection = null
-        } catch (_: Exception) {
-            // Cleanup continues below.
+        val activeProjection = projection
+        val activeCallback = projectionCallback
+        if (activeProjection != null && activeCallback != null) {
+            runCatching { activeProjection.unregisterCallback(activeCallback) }
         }
+        projectionCallback = null
+
+        virtualDisplay?.let { display ->
+            runCatching { display.release() }
+        }
+        virtualDisplay = null
+
+        imageReader?.let { reader ->
+            runCatching { reader.setOnImageAvailableListener(null, null) }
+            runCatching { reader.close() }
+        }
+        imageReader = null
+
+        if (stopProjection && activeProjection != null) {
+            runCatching { activeProjection.stop() }
+        }
+        projection = null
 
         workerThread?.quitSafely()
         workerThread = null
