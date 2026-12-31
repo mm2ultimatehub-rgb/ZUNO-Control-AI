@@ -131,9 +131,10 @@ private fun ZunoControlScreen() {
     val captureActive = captureStatus.startsWith("Ekran paylaşımı açık") ||
         captureStatus == "Paylaşılan uygulama görünmüyor"
 
-    var deviceUrl by remember { mutableStateOf("") }
+    var serverBaseUrl by remember { mutableStateOf("") }
+    val deviceUrl = buildDeviceEndpoint(serverBaseUrl)
+    val mcpUrl = buildMcpEndpoint(serverBaseUrl)
     var deviceToken by remember { mutableStateOf("") }
-    var mcpUrl by remember { mutableStateOf("") }
     var claudeToken by remember { mutableStateOf("") }
     var accessEnabled by remember { mutableStateOf(isAccessibilityEnabled(context)) }
     var notificationEnabled by remember { mutableStateOf(isNotificationPermissionGranted(context)) }
@@ -268,14 +269,23 @@ private fun ZunoControlScreen() {
 
                             HorizontalDivider(color = ZunoLine)
 
-                            Text("02 · Telefon sunucu adresi", color = ZunoText, fontWeight = FontWeight.SemiBold)
+                            Text("02 · Sunucu adresi", color = ZunoText, fontWeight = FontWeight.SemiBold)
                             OutlinedTextField(
-                                value = deviceUrl,
-                                onValueChange = { deviceUrl = it },
+                                value = serverBaseUrl,
+                                onValueChange = { serverBaseUrl = it },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
-                                label = { Text("WebSocket adresi") },
-                                placeholder = { Text("wss://sunucu-adin.onrender.com/device") },
+                                label = { Text("Tek sunucu adresi") },
+                                placeholder = { Text("https://sunucu-adin.onrender.com") }
+                            )
+                            Text("Bu adresi bir kez gir. ZUNO, telefon ve MCP bağlantı linklerini kendisi oluşturur.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(
+                                value = deviceUrl,
+                                onValueChange = {},
+                                readOnly = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Telefon · WebSocket") },
                                 trailingIcon = {
                                     TextButton(
                                         enabled = deviceUrl.isNotBlank(),
@@ -345,11 +355,11 @@ private fun ZunoControlScreen() {
                             Text("Bu adres AI uygulamasına verilir. Telefonun /device adresinden farklıdır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
                             OutlinedTextField(
                                 value = mcpUrl,
-                                onValueChange = { mcpUrl = it },
+                                onValueChange = {},
+                                readOnly = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
-                                label = { Text("HTTPS MCP adresi") },
-                                placeholder = { Text("https://sunucu-adin.onrender.com/mcp") },
+                                label = { Text("AI istemcisi · MCP") },
                                 trailingIcon = {
                                     TextButton(
                                         enabled = mcpUrl.isNotBlank(),
@@ -454,6 +464,40 @@ private fun isNotificationPermissionGranted(context: Context): Boolean {
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 }
 
+
+
+private fun buildDeviceEndpoint(value: String): String {
+    val base = parseServerBaseUrl(value) ?: return ""
+    return base.buildUpon()
+        .scheme(if (base.scheme.equals("https", ignoreCase = true)) "wss" else "ws")
+        .path("/device")
+        .build()
+        .toString()
+}
+
+private fun buildMcpEndpoint(value: String): String {
+    val base = parseServerBaseUrl(value) ?: return ""
+    return base.buildUpon()
+        .path("/mcp")
+        .build()
+        .toString()
+}
+
+private fun parseServerBaseUrl(value: String): Uri? {
+    val uri = runCatching { Uri.parse(value.trim()) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    val host = uri.host?.lowercase()?.trim('[', ']') ?: return null
+    if (scheme !in setOf("http", "https")) return null
+    if (uri.userInfo != null || uri.query != null || uri.fragment != null) return null
+    if (!uri.encodedPath.isNullOrEmpty() && uri.encodedPath != "/") return null
+
+    if (scheme == "http") {
+        val candidate = uri.buildUpon().scheme("ws").path("/device").build().toString()
+        if (!isSafeBridgeUrl(candidate)) return null
+    }
+    if (host == "localhost" && scheme != "http") return null
+    return uri
+}
 
 private fun isSafeBridgeUrl(value: String): Boolean {
     val uri = try {
