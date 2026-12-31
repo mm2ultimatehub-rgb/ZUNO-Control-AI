@@ -96,6 +96,8 @@ private fun ZunoControlScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val connectionStatus by BridgeUiState.status.collectAsState()
     val captureStatus by BridgeUiState.captureStatus.collectAsState()
+    val captureActive = captureStatus.startsWith("Ekran paylaşımı açık") ||
+        captureStatus == "Paylaşılan uygulama görünmüyor"
     var serverUrl by remember { mutableStateOf("ws://192.168.1.10:8787/device") }
     var sharedToken by remember { mutableStateOf("") }
     var accessEnabled by remember { mutableStateOf(isAccessibilityEnabled(context)) }
@@ -216,10 +218,18 @@ private fun ZunoControlScreen() {
                             }
                             Button(
                                 onClick = { activity?.requestScreenCapture() },
+                                enabled = !captureActive,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = ZunoAccent, contentColor = ZunoBackground),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ZunoAccent,
+                                    contentColor = ZunoBackground,
+                                    disabledContainerColor = ZunoLine,
+                                    disabledContentColor = ZunoMuted
+                                ),
                                 shape = RoundedCornerShape(16.dp)
-                            ) { Text("Ekran paylaşımını başlat") }
+                            ) {
+                                Text(if (captureActive) "Ekran paylaşımı zaten açık" else "Ekran paylaşımını başlat")
+                            }
                             OutlinedButton(
                                 onClick = { activity?.stopScreenCapture() },
                                 modifier = Modifier.fillMaxWidth(),
