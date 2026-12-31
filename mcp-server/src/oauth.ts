@@ -300,7 +300,7 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
       const refreshToken = randomToken();
       const grant = { clientId: client.clientId, resource: stored.resource, scope: stored.scope, expiresAt: Date.now() + ACCESS_TTL_SECONDS * 1000 };
       accessTokens.set(hash(accessToken), { ...grant, refreshHash: hash(refreshToken) });
-      refreshTokens.set(hash(refreshToken), { ...grant });
+      refreshTokens.set(hash(refreshToken), { ...grant, expiresAt: Date.now() + REFRESH_TTL_MS });
       json(res, 200, {
         access_token: accessToken,
         token_type: "Bearer",
@@ -324,7 +324,7 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
       const refreshToken = randomToken();
       const nextGrant = { ...grant, expiresAt: Date.now() + ACCESS_TTL_SECONDS * 1000 };
       accessTokens.set(hash(accessToken), { ...nextGrant, refreshHash: hash(refreshToken) });
-      refreshTokens.set(hash(refreshToken), nextGrant);
+      refreshTokens.set(hash(refreshToken), { ...nextGrant, expiresAt: Date.now() + REFRESH_TTL_MS });
       json(res, 200, {
         access_token: accessToken,
         token_type: "Bearer",
