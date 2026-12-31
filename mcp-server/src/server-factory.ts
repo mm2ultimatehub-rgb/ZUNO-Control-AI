@@ -6,7 +6,7 @@ export function createZunoMcpServer(
   bridge: DeviceBridge,
   allowedPackages: Set<string>
 ): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.5.2" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.5.5" });
 
   function registerTool(
     name: string,
@@ -52,6 +52,42 @@ export function createZunoMcpServer(
     async () => ({
       content: [{ type: "text", text: JSON.stringify(bridge.getStatus()) }]
     })
+  );
+
+  server.tool(
+    "get_recent_screen_activity",
+    "Read recent Android accessibility screen-change events. Returns only app package names, event types, and timestamps—not visible text, passwords, screenshots, or typed content. Use this to detect navigation and scrolling before requesting a fresh screen_read.",
+    {
+      since_ms: z.number().min(0).optional(),
+      limit: z.number().int().min(1).max(20).default(10)
+    },
+    async (rawArgs) => {
+      const args = rawArgs as { since_ms?: number; limit?: number };
+      const events = bridge.getRecentScreenActivity(args.since_ms ?? 0, args.limit ?? 10);
+      return { content: [{ type: "text", text: JSON.stringify(events) }] };
+    }
+  );
+
+  server.tool(
+    "wait_for_screen_change",
+    "Wait briefly for the next Android navigation, scrolling, or visible-window update. This is event-driven and returns as soon as Android reports a change; it does not continuously stream screenshots. After a change, call screen_read or get_ui_tree for details.",
+    {
+      since_ms: z.number().min(0).optional(),
+      timeout_ms: z.number().int().min(250).max(10_000).default(3000)
+    },
+    async (rawArgs) => {
+      const args = rawArgs as { since_ms?: number; timeout_ms?: number };
+      const sinceMs = args.since_ms ?? Date.now();
+      const activity = await bridge.waitForScreenChange(sinceMs, args.timeout_ms ?? 3000);
+      return {
+        content: [{
+          type: "text",
+          text: activity
+            ? JSON.stringify(activity)
+            : "No screen change detected during the requested wait. The screen may be idle or Android accessibility events may be unavailable."
+        }]
+      };
+    }
   );
 
   registerTool(

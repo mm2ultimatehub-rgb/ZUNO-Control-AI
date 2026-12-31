@@ -54,6 +54,9 @@ class ZunoAccessibilityService : AccessibilityService() {
     private val nodeCache = mutableMapOf<String, AccessibilityNodeInfo>()
     private var lastSnapshotPackage: String? = null
     private var lastSnapshotAt: Long = 0L
+    private var lastScreenActivityAt: Long = 0L
+    private var lastScreenActivitySignature: String? = null
+    private var lastScreenActivitySignatureAt: Long = 0L
     private var floatingBot: FloatingBotController? = null
 
     override fun onServiceConnected() {
@@ -64,12 +67,59 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val current = event ?: return
         if (
-            event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            current.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            current.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            current.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         ) {
             nodeCache.clear()
         }
+        sendScreenActivity(current)
+    }
+
+    /**
+     * Forward only low-sensitivity activity metadata. Visible text, view labels,
+     * screenshots, and editable field contents are deliberately never included.
+     */
+    private fun sendScreenActivity(event: AccessibilityEvent) {
+        val eventType = event.eventType
+        if (eventType !in setOf(
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+                AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                AccessibilityEvent.TYPE_VIEW_CLICKED
+            )
+        ) return
+
+        val packageName = event.packageName?.toString()?.take(160).orEmpty()
+        if (packageName.isBlank() || packageName == this.packageName) return
+
+        val now = System.currentTimeMillis()
+        val signature = packageName + ":" + eventType + ":" + event.contentChangeTypes
+        val isNavigationEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        val duplicateWindowMs = if (isNavigationEvent) 100L else 320L
+
+        if (
+            signature == lastScreenActivitySignature &&
+            now - lastScreenActivitySignatureAt < duplicateWindowMs
+        ) return
+        if (now - lastScreenActivityAt < 90L) return
+
+        lastScreenActivitySignature = signature
+        lastScreenActivitySignatureAt = now
+        lastScreenActivityAt = now
+
+        val socket = deviceSocket ?: return
+        val activity = JSONObject()
+            .put("type", "screen_activity")
+            .put("package_name", packageName)
+            .put("event_type", eventType)
+            .put("content_change_types", event.contentChangeTypes)
+            .put("occurred_at", now)
+        socket.send(activity.toString())
     }
 
     override fun onInterrupt() {
