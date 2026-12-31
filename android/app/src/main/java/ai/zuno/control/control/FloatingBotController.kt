@@ -196,7 +196,17 @@ class FloatingBotController(private val service: AccessibilityService) {
             p.x = params.x.coerceIn(dp(8), (display.widthPixels - dp(280)).coerceAtLeast(dp(8)))
             p.y = (params.y + dp(70)).coerceIn(dp(24), (display.heightPixels - dp(350)).coerceAtLeast(dp(24)))
             expanded = runCatching {
+                panel.alpha = 0f
+                panel.scaleX = 0.96f
+                panel.scaleY = 0.96f
                 windowManager.addView(panel, p)
+                panel.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(220L)
+                    .setInterpolator(AccelerateDecelerateInterpolator())
+                    .start()
                 true
             }.getOrDefault(false)
         }
