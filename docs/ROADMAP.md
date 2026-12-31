@@ -15,6 +15,7 @@
 ## 0.3 — Consent and privacy
 - [x] MediaProjection foreground service with Android's explicit capture consent
 - [x] Screenshot frame transport with size limits and frame lifecycle cleanup
+- [x] Screenshot-guided coordinate tap for controls not exposed in Accessibility
 - [ ] Stronger redaction for sensitive screens and protected windows
 - [ ] Local one-time confirmation UI for high-impact interactions
 - [x] Basic device-side block for obvious high-impact button labels
