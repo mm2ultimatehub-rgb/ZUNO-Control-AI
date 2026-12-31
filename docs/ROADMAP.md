@@ -23,7 +23,7 @@
 - [x] Streamable HTTP transport with bearer authentication for compatible hosted MCP clients
 - [ ] Verify ChatGPT custom-connector authentication on an eligible account; implement OAuth only if the selected connection mode requires it
 - [ ] Deployment example behind HTTPS
-- [ ] Separate setup guides for ChatGPT and Claude
+- [x] Initial setup guide for ChatGPT and Claude surfaces
 - [ ] Device selection and multi-device pairing
 - [ ] Skill bundles with platform-specific instructions
 
