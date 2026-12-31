@@ -21,9 +21,27 @@ export function createZunoMcpServer(
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
       const result = await bridge.request(name, args);
-      return result.ok
-        ? { content: [{ type: "text", text: JSON.stringify(result.data) }] }
-        : { isError: true, content: [{ type: "text", text: result.error }] };
+      if (!result.ok) {
+        return { isError: true, content: [{ type: "text", text: result.error }] };
+      }
+
+      if (name === "screen_read" && result.data && typeof result.data === "object") {
+        const frame = result.data as { data?: unknown; mimeType?: unknown; capturedAt?: unknown };
+        if (
+          typeof frame.data === "string" &&
+          typeof frame.mimeType === "string" &&
+          frame.mimeType === "image/jpeg"
+        ) {
+          return {
+            content: [
+              { type: "image", data: frame.data, mimeType: frame.mimeType },
+              { type: "text", text: "Fresh Android screen frame captured at " + String(frame.capturedAt ?? "unknown time") + "." }
+            ]
+          };
+        }
+      }
+
+      return { content: [{ type: "text", text: JSON.stringify(result.data) }] };
     });
   }
 
