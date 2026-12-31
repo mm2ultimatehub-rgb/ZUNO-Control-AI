@@ -7,8 +7,6 @@ import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RectF
-import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -23,7 +21,6 @@ import android.widget.TextView
 import ai.zuno.control.BridgeUiState
 import ai.zuno.control.MainActivity
 import ai.zuno.control.capture.ScreenCaptureService
-import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
 
@@ -54,7 +51,6 @@ class FloatingBotController(private val service: AccessibilityService) {
 
     init {
         botFace.contentDescription = "ZUNO botunu aç"
-        botFace.setOnClickListener { togglePanel() }
         botFace.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -69,8 +65,11 @@ class FloatingBotController(private val service: AccessibilityService) {
                     val dx = (event.rawX - lastX).toInt()
                     val dy = (event.rawY - lastY).toInt()
                     if (abs(dx) + abs(dy) > dp(5)) dragged = true
-                    params.x = (startX + dx).coerceAtLeast(0)
-                    params.y = (startY + dy).coerceAtLeast(dp(24))
+                    val display = service.resources.displayMetrics
+                    val maxX = (display.widthPixels - dp(62)).coerceAtLeast(0)
+                    val maxY = (display.heightPixels - dp(62)).coerceAtLeast(dp(24))
+                    params.x = (startX + dx).coerceIn(0, maxX)
+                    params.y = (startY + dy).coerceIn(dp(24), maxY)
                     runCatching { windowManager.updateViewLayout(botFace, params) }
                     true
                 }
@@ -81,7 +80,8 @@ class FloatingBotController(private val service: AccessibilityService) {
                 else -> true
             }
         }
-        windowManager.addView(botFace, params)
+        runCatching { windowManager.addView(botFace, params) }
+            .onFailure { BridgeUiState.update("Yüzen bot açılamadı: " + (it.message ?: "pencere hatası")) }
         buildPanel()
     }
 
@@ -110,18 +110,18 @@ class FloatingBotController(private val service: AccessibilityService) {
         })
         panel.addView(actionButton("Ekran paylaşımını durdur", 0xFF294447.toInt()) {
             service.stopService(Intent(service, ScreenCaptureService::class.java))
+            updatePanelState("Ekran paylaşımı durduruldu")
         })
         panel.addView(actionButton("Acil durdurma", 0xFF633535.toInt()) {
             stopListening()
-            service.stopService(Intent(service, ScreenCaptureService::class.java))
             ZunoAccessibilityService.disconnectFromActivity()
-            state.text = "Her şey durduruldu"
+            updatePanelState("Bağlantı ve ekran paylaşımı durduruldu")
         })
         panel.addView(actionButton("Küçült", 0xFF1B2C2E.toInt()) { hidePanel() })
         panelParams = WindowManager.LayoutParams(
             dp(264), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -147,10 +147,13 @@ class FloatingBotController(private val service: AccessibilityService) {
     private fun togglePanel() {
         if (expanded) hidePanel() else {
             val p = panelParams ?: return
-            p.x = params.x.coerceAtMost(dp(100))
-            p.y = (params.y + dp(70)).coerceAtMost(dp(600))
-            runCatching { windowManager.addView(panel, p) }
-            expanded = true
+            val display = service.resources.displayMetrics
+            p.x = params.x.coerceIn(dp(8), (display.widthPixels - dp(280)).coerceAtLeast(dp(8)))
+            p.y = (params.y + dp(70)).coerceIn(dp(24), (display.heightPixels - dp(350)).coerceAtLeast(dp(24)))
+            expanded = runCatching {
+                windowManager.addView(panel, p)
+                true
+            }.getOrDefault(false)
         }
     }
 
@@ -178,7 +181,10 @@ class FloatingBotController(private val service: AccessibilityService) {
             override fun onBeginningOfSpeech() { updatePanelState("Seni dinliyorum") }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { updatePanelState("Konuşma işlendi") }
+            override fun onEndOfSpeech() {
+                botFace.mode = BotFaceView.Mode.THINKING
+                updatePanelState("Konuşma işleniyor…")
+            }
             override fun onError(error: Int) {
                 listening = false
                 botFace.mode = BotFaceView.Mode.IDLE
@@ -264,22 +270,44 @@ class FloatingBotController(private val service: AccessibilityService) {
     private fun dp(value: Int): Int = (value * service.resources.displayMetrics.density).toInt()
 
     private class BotFaceView(context: android.content.Context) : View(context) {
-        enum class Mode { IDLE, LISTENING }
+        enum class Mode { IDLE, LISTENING, THINKING }
         var mode = Mode.IDLE
             set(value) { field = value; invalidate() }
         private val fill = Paint(3).apply { color = 0xFFA3F0F0.toInt() }
         private val eye = Paint(3).apply { color = 0xFF0B1214.toInt() }
         private val ring = Paint(3).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0xFF315456.toInt() }
+        private val mouth = Paint(3).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+            strokeCap = Paint.Cap.ROUND
+            color = 0xFF0B1214.toInt()
+        }
         override fun onDraw(canvas: Canvas) {
             val cx = width / 2f
             val cy = height / 2f
             val radius = width * 0.43f
             canvas.drawCircle(cx, cy, radius, fill)
             canvas.drawCircle(cx, cy, radius, ring)
-            val eyeY = cy - radius * 0.08f
             val eyeR = if (mode == Mode.LISTENING) radius * 0.17f else radius * 0.13f
-            canvas.drawCircle(cx - radius * 0.34f, eyeY, eyeR, eye)
-            canvas.drawCircle(cx + radius * 0.34f, eyeY, eyeR, eye)
+            val leftEyeY = when (mode) {
+                Mode.THINKING -> cy - radius * 0.20f
+                else -> cy - radius * 0.08f
+            }
+            val rightEyeY = when (mode) {
+                Mode.THINKING -> cy - radius * 0.02f
+                else -> cy - radius * 0.08f
+            }
+            canvas.drawCircle(cx - radius * 0.34f, leftEyeY, eyeR, eye)
+            canvas.drawCircle(cx + radius * 0.34f, rightEyeY, eyeR, eye)
+            if (mode == Mode.LISTENING) {
+                canvas.drawCircle(cx, cy + radius * 0.28f, radius * 0.075f, eye)
+            } else {
+                val mouthBounds = android.graphics.RectF(
+                    cx - radius * 0.22f, cy + radius * 0.12f,
+                    cx + radius * 0.22f, cy + radius * 0.48f
+                )
+                canvas.drawArc(mouthBounds, 18f, 144f, false, mouth)
+            }
         }
     }
 }
