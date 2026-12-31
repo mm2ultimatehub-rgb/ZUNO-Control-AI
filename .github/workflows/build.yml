@@ -27,7 +27,7 @@ jobs:
         run: npm run build
 
   android:
-    name: Android APK build
+    name: Android signed APK build
     runs-on: ubuntu-latest
     env:
       KEYSTORE_B64: ${{ secrets.KEYSTORE }}
@@ -46,6 +46,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+      - name: Verify release signing secrets are configured
+        shell: bash
+        run: |
+          missing=()
+          for name in KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              missing+=("$name")
+            fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            printf 'Missing required GitHub Actions secrets: %s\\n' "${missing[*]}"
+            exit 1
+          fi
+      - name: Decode release keystore
+        shell: bash
+        run: |
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/zuno-release.jks"
+          test -s "$RUNNER_TEMP/zuno-release.jks"
+          echo "ZUNO_KEYSTORE_PATH=$RUNNER_TEMP/zuno-release.jks" >> "$GITHUB_ENV"
+      - name: Verify keystore password and alias
+        shell: bash
+        run: |
+          keytool -list -keystore "$RUNNER_TEMP/zuno-release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "Release keystore and alias validated."
       - name: Assemble debug APK
         working-directory: android
         run: gradle :app:assembleDebug
@@ -55,17 +79,10 @@ jobs:
           name: zuno-control-ai-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - name: Decode release keystore
-        if: ${{ env.KEYSTORE_B64 != '' && env.KEYSTORE_PASSWORD != '' && env.KEY_ALIAS != '' && env.KEY_PASSWORD != '' }}
-        run: |
-          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/zuno-release.jks"
-          echo "ZUNO_KEYSTORE_PATH=$RUNNER_TEMP/zuno-release.jks" >> "$GITHUB_ENV"
       - name: Assemble signed release APK
-        if: ${{ env.KEYSTORE_B64 != '' && env.KEYSTORE_PASSWORD != '' && env.KEY_ALIAS != '' && env.KEY_PASSWORD != '' }}
         working-directory: android
         run: gradle :app:assembleRelease
       - name: Upload signed release APK
-        if: ${{ env.KEYSTORE_B64 != '' && env.KEYSTORE_PASSWORD != '' && env.KEY_ALIAS != '' && env.KEY_PASSWORD != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: zuno-control-ai-signed-release-apk
