@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -245,8 +246,8 @@ private fun ZunoControlScreen() {
                                 onClick = {
                                     feedback = when {
                                         !accessEnabled -> "Önce Android ayarlarından erişilebilirlik iznini aç."
-                                        !serverUrl.startsWith("ws://") && !serverUrl.startsWith("wss://") ->
-                                            "Adres ws:// veya wss:// ile başlamalı."
+                                        !isSafeBridgeUrl(serverUrl.trim()) ->
+                                            "wss:// kullan veya ws:// için özel LAN IP'si / .local adresi gir."
                                         sharedToken.length < 32 -> "Gizli anahtar en az 32 karakter olmalı."
                                         else -> {
                                             ZunoAccessibilityService.connectFromActivity(context, serverUrl.trim(), sharedToken)
@@ -310,4 +311,31 @@ private fun isAccessibilityEnabled(context: Context): Boolean {
 private fun isNotificationPermissionGranted(context: Context): Boolean {
     return Build.VERSION.SDK_INT < 33 ||
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+}
+
+
+private fun isSafeBridgeUrl(value: String): Boolean {
+    val uri = try {
+        Uri.parse(value)
+    } catch (_: Exception) {
+        return false
+    }
+    val scheme = uri.scheme?.lowercase() ?: return false
+    val host = uri.host?.lowercase()?.trim('[', ']') ?: return false
+
+    if (scheme == "wss") return true
+    if (scheme != "ws") return false
+
+    if (host == "localhost" || host.endsWith(".local")) return true
+
+    val octets = host.split(".")
+    if (octets.size != 4) return false
+    val ip = octets.mapNotNull { it.toIntOrNull() }
+    if (ip.size != 4 || ip.any { it !in 0..255 }) return false
+
+    return ip[0] == 10 ||
+        ip[0] == 127 ||
+        (ip[0] == 172 && ip[1] in 16..31) ||
+        (ip[0] == 192 && ip[1] == 168
+    )
 }
