@@ -150,6 +150,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         return when (action) {
             "get_ui_tree" -> success(readUiTree())
             "tap" -> tapNode(args.optString("node_id"))
+            "tap_at" -> tapAt(args)
             "swipe" -> swipe(args)
             "type_text" -> typeText(args.optString("text"))
             "press_back" -> success(JSONObject().put("performed", performGlobalAction(GLOBAL_ACTION_BACK)))
@@ -230,6 +231,85 @@ class ZunoAccessibilityService : AccessibilityService() {
             val child = node.getChild(index) ?: continue
             appendNode(child, "$path.$index", output, depth + 1, protected)
         }
+    }
+
+
+    private fun tapAt(args: JSONObject): JSONObject {
+        if (ScreenCaptureService.latestFrame() == null) {
+            return failure("FRESH_SCREEN_CAPTURE_REQUIRED: call screen_read after the user starts screen sharing before using visual coordinates.")
+        }
+
+        val normalizedX = args.optDouble("x", Double.NaN)
+        val normalizedY = args.optDouble("y", Double.NaN)
+        if (!normalizedX.isFinite() || !normalizedY.isFinite() ||
+            normalizedX !in 0.0..1.0 || normalizedY !in 0.0..1.0
+        ) {
+            return failure("INVALID_COORDINATES: x and y must be between 0 and 1.")
+        }
+
+        val metrics = resources.displayMetrics
+        val pixelX = (normalizedX * (metrics.widthPixels - 1)).toInt()
+        val pixelY = (normalizedY * (metrics.heightPixels - 1)).toInt()
+        val root = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+
+        val target = findClickableNodeAt(root, pixelX, pixelY, 0)
+        if (target != null) {
+            if (hasHighImpactLabelInAncestors(target)) {
+                return failure("DIRECT_USER_ACTION_REQUIRED: the control near this coordinate may perform a high-impact action. Complete it manually on the device.")
+            }
+            if (!target.isVisibleToUser || !target.isEnabled || !target.isClickable) {
+                return failure("TARGET_NOT_CLICKABLE_OR_VISIBLE")
+            }
+            return success(
+                JSONObject()
+                    .put("method", "accessibility_click")
+                    .put("performed", target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            )
+        }
+
+        // Some canvas and custom-rendered controls do not expose accessibility
+        // nodes. A short gesture is allowed only against a fresh approved frame.
+        val path = Path().apply {
+            moveTo(pixelX.toFloat(), pixelY.toFloat())
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 80L))
+            .build()
+        return success(
+            JSONObject()
+                .put("method", "coordinate_gesture")
+                .put("accepted", dispatchGesture(gesture, null, null))
+        )
+    }
+
+    private fun findClickableNodeAt(
+        node: AccessibilityNodeInfo,
+        x: Int,
+        y: Int,
+        depth: Int
+    ): AccessibilityNodeInfo? {
+        if (depth > MAX_DEPTH || !node.isVisibleToUser) return null
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (!bounds.contains(x, y)) return null
+
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            val childTarget = findClickableNodeAt(child, x, y, depth + 1)
+            if (childTarget != null) return childTarget
+        }
+        return if (node.isClickable && node.isEnabled) node else null
+    }
+
+    private fun hasHighImpactLabelInAncestors(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth <= 5) {
+            if (containsHighImpactActionLabel(current, 0)) return true
+            current = current.parent
+            depth += 1
+        }
+        return false
     }
 
     private fun tapNode(id: String): JSONObject {
