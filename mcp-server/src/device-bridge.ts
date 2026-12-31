@@ -36,6 +36,7 @@ export class DeviceBridge {
   });
   private readonly wsServer = new WebSocketServer({ noServer: true });
   private readonly token: string;
+  private latestVoiceCommand: { text: string; capturedAt: number } | null = null;
 
   constructor(
     token: string,
@@ -104,6 +105,10 @@ export class DeviceBridge {
     return this.socket?.readyState === WebSocket.OPEN;
   }
 
+  getLatestVoiceCommand(): { text: string; capturedAt: number } | null {
+    return this.latestVoiceCommand;
+  }
+
   async request(action: string, args: Record<string, unknown>): Promise<DeviceResult> {
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
@@ -131,6 +136,14 @@ export class DeviceBridge {
     try {
       message = JSON.parse(raw);
     } catch {
+      return;
+    }
+    if (message.type === "voice_command") {
+      const text = typeof (message as { text?: unknown }).text === "string"
+        ? (message as { text: string }).text.trim().slice(0, 500)
+        : "";
+      const capturedAt = Number((message as { captured_at?: unknown }).captured_at);
+      if (text) this.latestVoiceCommand = { text, capturedAt: Number.isFinite(capturedAt) ? capturedAt : Date.now() };
       return;
     }
     if (message.type !== "response" || !message.id) return;
