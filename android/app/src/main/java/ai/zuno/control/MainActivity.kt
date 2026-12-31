@@ -150,6 +150,14 @@ private fun ZunoControlScreen() {
     var notificationEnabled by remember { mutableStateOf(isNotificationPermissionGranted(context)) }
     var feedback by remember { mutableStateOf("") }
 
+    LaunchedEffect(serverBaseUrl) {
+        checkingServer = true
+        checkZunoServer(serverBaseUrl) { result ->
+            serverHealthStatus = result
+            checkingServer = false
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -635,10 +643,26 @@ private fun ClientConnectionGuide(
     if (selected == "claude") {
         Text("Claude · uzak MCP bağlantısı", color = ZunoAccent, fontWeight = FontWeight.SemiBold)
         Text(
-            "Claude'da Settings → Connectors → Add custom connector bölümünü aç. MCP adresini gir; kimlik doğrulamada API key seç ve anahtarı Authorization: Bearer olarak gönder.",
+            "Kolay kurulum: önce MCP adresini kopyala. Claude'da Settings → Connectors → Add custom connector bölümüne yapıştır. Kimlik doğrulamada API key / Bearer seç.",
             color = ZunoMuted,
             style = MaterialTheme.typography.bodySmall
         )
+        OutlinedTextField(
+            value = buildMcpEndpoint(DEFAULT_SERVER_BASE_URL),
+            onValueChange = {},
+            readOnly = true,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Claude MCP adresi") },
+            trailingIcon = {
+                TextButton(onClick = {
+                    copyToClipboard(context, "ZUNO Claude MCP URL", buildMcpEndpoint(DEFAULT_SERVER_BASE_URL))
+                }) { Text("Kopyala") }
+            }
+        )
+        TextButton(onClick = {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dashboard.render.com/web/srv-dcqvkm6c6qcc73ftrvig/env")))
+        }) { Text("Claude anahtarını aç · Render") }
         OutlinedTextField(
             value = claudeToken,
             onValueChange = onClaudeTokenChange,
@@ -655,7 +679,12 @@ private fun ClientConnectionGuide(
             }
         )
         Text(
-            "Claude Desktop, web ve mobilde uzak connector kullanabilir. Sunucunun genel internetten HTTPS/443 üzerinden erişilebilir olması gerekir.",
+            "Render'daki MCP_CLAUDE_TOKEN değerini Claude'un API key alanına Bearer olarak gir. Bu anahtar telefon eşleştirme anahtarı değildir. Sunucu adresi ve anahtar birbirinden ayrıdır.",
+            color = ZunoMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            "Claude Desktop, web ve mobilde uzak connector kullanabilir. Sunucunun genel internetten HTTPS üzerinden erişilebilir olması gerekir.",
             color = ZunoMuted,
             style = MaterialTheme.typography.bodySmall
         )
