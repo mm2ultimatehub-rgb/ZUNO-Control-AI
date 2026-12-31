@@ -11,11 +11,13 @@ type Session = {
 };
 
 const deviceToken = process.env.MCP_BRIDGE_TOKEN ?? "";
-const httpToken = process.env.MCP_HTTP_TOKEN ?? "";
-const bridgePort = Number(process.env.MCP_BRIDGE_PORT ?? "8787");
-const bridgeHost = process.env.MCP_BRIDGE_HOST ?? "0.0.0.0";
-const httpPort = Number(process.env.MCP_HTTP_PORT ?? "8788");
-const httpHost = process.env.MCP_HTTP_HOST ?? "127.0.0.1";
+const remoteTokens = [
+  process.env.MCP_CLAUDE_TOKEN ?? "",
+  process.env.MCP_HTTP_TOKEN ?? ""
+].filter((value, index, values) => value.length >= 32 && values.indexOf(value) === index);
+
+const publicHost = process.env.MCP_HTTP_HOST ?? "0.0.0.0";
+const publicPort = Number(process.env.PORT ?? process.env.MCP_HTTP_PORT ?? "8788");
 const allowedPackages = new Set(
   (process.env.ZUNO_ALLOWED_PACKAGES ?? "")
     .split(",")
@@ -23,27 +25,24 @@ const allowedPackages = new Set(
     .filter(Boolean)
 );
 const allowedOrigins = new Set(
-  (process.env.MCP_ALLOWED_ORIGINS ?? "")
+  (process.env.MCP_ALLOWED_ORIGINS ?? "https://claude.ai,https://chatgpt.com")
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean)
 );
 
-if (httpToken.length < 32) {
-  throw new Error("MCP_HTTP_TOKEN must contain at least 32 characters.");
+if (deviceToken.length < 32) {
+  throw new Error("MCP_BRIDGE_TOKEN must contain at least 32 characters.");
 }
-if (httpToken === deviceToken) {
-  throw new Error("MCP_HTTP_TOKEN must be different from MCP_BRIDGE_TOKEN.");
+if (remoteTokens.length === 0) {
+  throw new Error("Set MCP_CLAUDE_TOKEN or MCP_HTTP_TOKEN to a random value of at least 32 characters.");
 }
-if (!Number.isInteger(httpPort) || httpPort < 1024 || httpPort > 65535) {
-  throw new Error("MCP_HTTP_PORT must be an integer from 1024 to 65535.");
+if (remoteTokens.some((token) => token === deviceToken)) {
+  throw new Error("The Android bridge token and remote MCP token must be different.");
 }
-if (httpPort === bridgePort) {
-  throw new Error("MCP_HTTP_PORT and MCP_BRIDGE_PORT must be different.");
+if (!Number.isInteger(publicPort) || publicPort < 1024 || publicPort > 65535) {
+  throw new Error("PORT / MCP_HTTP_PORT must be an integer from 1024 to 65535.");
 }
-
-const bridge = new DeviceBridge(deviceToken, bridgeHost, bridgePort);
-await bridge.start();
 
 const sessions = new Map<string, Session>();
 
@@ -51,8 +50,16 @@ function authorized(req: IncomingMessage): boolean {
   const value = req.headers.authorization ?? "";
   if (!value.startsWith("Bearer ")) return false;
   const actual = Buffer.from(value.slice(7));
-  const expected = Buffer.from(httpToken);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
+  // Compare every configured key with constant-time equality; do not reveal
+  // which provider key was accepted.
+  let matched = false;
+  for (const token of remoteTokens) {
+    const expected = Buffer.from(token);
+    const sameLength = actual.length === expected.length;
+    const candidate = sameLength && timingSafeEqual(actual, expected);
+    matched = matched || candidate;
+  }
+  return matched;
 }
 
 function applyCors(req: IncomingMessage, res: ServerResponse): boolean {
@@ -94,19 +101,19 @@ function sessionIdFrom(req: IncomingMessage): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-async function handleMcpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handleMcpRequest(req: IncomingMessage, res: ServerResponse, bridge: DeviceBridge): Promise<void> {
   if (!applyCors(req, res)) {
     respond(res, 403, "ORIGIN_NOT_ALLOWED: add this exact Origin to MCP_ALLOWED_ORIGINS.");
     return;
   }
   if (!authorized(req)) {
-    res.writeHead(401, { "www-authenticate": "Bearer", "content-type": "application/json" });
+    res.writeHead(401, { "www-authenticate": 'Bearer realm="ZUNO Control AI"', "content-type": "application/json" });
     res.end(JSON.stringify({ error: "UNAUTHORIZED" }));
     return;
   }
 
   const sessionId = sessionIdFrom(req);
-  let session = sessionId ? sessions.get(sessionId) : undefined;
+  const session = sessionId ? sessions.get(sessionId) : undefined;
 
   if (req.method === "POST") {
     let body: unknown;
@@ -156,22 +163,28 @@ async function handleMcpRequest(req: IncomingMessage, res: ServerResponse): Prom
   res.end();
 }
 
+const bridge = new DeviceBridge(deviceToken);
 const httpServer = createServer(async (req, res) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname;
+
   if (req.method === "GET" && path === "/health") {
-    res.writeHead(200, { "content-type": "application/json" });
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({
       ok: true,
+      product: "ZUNO Control AI",
       deviceConnected: bridge.isPaired(),
       mcpSessions: sessions.size,
-      endpoint: "/mcp"
+      endpoint: "/mcp",
+      deviceEndpoint: "/device"
     }));
     return;
   }
+
   if (path !== "/mcp") {
     respond(res, 404, "NOT_FOUND");
     return;
   }
+
   if (req.method === "OPTIONS") {
     if (!applyCors(req, res)) {
       respond(res, 403, "ORIGIN_NOT_ALLOWED: add this exact Origin to MCP_ALLOWED_ORIGINS.");
@@ -181,8 +194,9 @@ const httpServer = createServer(async (req, res) => {
     res.end();
     return;
   }
+
   try {
-    await handleMcpRequest(req, res);
+    await handleMcpRequest(req, res, bridge);
   } catch (error) {
     if (!res.headersSent) {
       respond(res, 500, error instanceof Error ? error.message : "INTERNAL_ERROR");
@@ -192,24 +206,37 @@ const httpServer = createServer(async (req, res) => {
   }
 });
 
+// Both transports share one public listener: WSS /device for Android and
+// HTTPS Streamable HTTP /mcp for remote AI clients. Render supplies PORT.
+bridge.attachTo(httpServer);
+
 await new Promise<void>((resolve, reject) => {
   httpServer.once("error", reject);
-  httpServer.listen(httpPort, httpHost, () => {
+  httpServer.listen(publicPort, publicHost, () => {
     httpServer.removeListener("error", reject);
     resolve();
   });
 });
-process.stderr.write("[ZUNO] Remote MCP endpoint: http://" + httpHost + ":" + httpPort + "/mcp\n");
-process.stderr.write("[ZUNO] Put this endpoint behind HTTPS before connecting remote clients.\n");
+
+const externalUrl = process.env.RENDER_EXTERNAL_URL ?? process.env.PUBLIC_BASE_URL ?? "";
+if (externalUrl) {
+  process.stderr.write("[ZUNO] Android device URL: " + externalUrl.replace(/^https:/, "wss:") + "/device\\n");
+  process.stderr.write("[ZUNO] Remote MCP URL: " + externalUrl + "/mcp\\n");
+} else {
+  process.stderr.write("[ZUNO] Combined listener: " + publicHost + ":" + publicPort + "\\n");
+  process.stderr.write("[ZUNO] Local Android URL: ws://<HOST_LAN_IP>:" + publicPort + "/device\\n");
+  process.stderr.write("[ZUNO] Local MCP URL: http://<HOST_LAN_IP>:" + publicPort + "/mcp\\n");
+}
 
 async function shutdown() {
   for (const session of sessions.values()) {
     await session.server.close();
   }
   sessions.clear();
-  await new Promise<void>((resolve) => httpServer.close(() => resolve()));
   await bridge.stop();
+  await new Promise<void>((resolve) => httpServer.close(() => resolve()));
   process.exit(0);
 }
+
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
