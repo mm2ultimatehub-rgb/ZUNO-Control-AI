@@ -73,4 +73,4 @@ Anthropic's remote MCP connector accepts HTTPS MCP servers using Streamable HTTP
 - `get_ui_tree` returns accessible controls and text; password and editable-node values are omitted.
 - `tap` uses a recent accessibility node ID. Stale IDs are rejected.
 - Obvious high-impact button labels are blocked from remote taps. The filter is incomplete; the device owner must perform high-impact actions directly.
-- `open_app` is restricted by ZUNO_ALLOWED_PACKAGES.\n- `get_latest_voice_command` returns only the latest user-initiated tap-to-talk transcript. It never activates the microphone.
+- `open_app` is restricted by ZUNO_ALLOWED_PACKAGES.\n- `get_latest_voice_command` returns the next fresh user-initiated tap-to-talk transcript once, then removes it from the queue. Unread phrases expire after 60 seconds and the queue is bounded. It never activates the microphone.
