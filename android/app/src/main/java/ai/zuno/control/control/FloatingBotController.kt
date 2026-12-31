@@ -17,9 +17,12 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import ai.zuno.control.BridgeUiState
@@ -137,6 +140,42 @@ class FloatingBotController(private val service: AccessibilityService) {
         panel.addView(state)
         panel.addView(connection)
         panel.addView(capture)
+        panel.isFocusableInTouchMode = true
+        val commandInput = EditText(service).apply {
+            hint = "ZUNO'ya mesaj yaz…"
+            setHintTextColor(0xFF84A0A0.toInt())
+            setTextColor(0xFFE6F2F2.toInt())
+            textSize = 13f
+            setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setPadding(dp(12), 0, dp(10), 0)
+            background = GradientDrawable().apply {
+                setColor(0xFF152629.toInt())
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), 0xFF385457.toInt())
+            }
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                    submitTextCommand(this)
+                    true
+                } else false
+            }
+        }
+        val sendButton = actionButton("Gönder", 0xFFA3F0F0.toInt()) {
+            submitTextCommand(commandInput)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(dp(78), dp(44)).apply {
+                leftMargin = dp(7)
+                topMargin = dp(6)
+            }
+        }
+        val commandRow = LinearLayout(service).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(commandInput, LinearLayout.LayoutParams(0, dp(44), 1f).apply { topMargin = dp(6) })
+            addView(sendButton)
+        }
+        panel.addView(commandRow)
         panel.addView(actionButton("Mikrofona dokun · konuş", 0xFFA3F0F0.toInt()) {
             if (listening) stopListening() else startListening()
         })
@@ -194,7 +233,9 @@ class FloatingBotController(private val service: AccessibilityService) {
             refreshPanelInfo()
             val display = service.resources.displayMetrics
             p.x = params.x.coerceIn(dp(8), (display.widthPixels - dp(280)).coerceAtLeast(dp(8)))
-            p.y = (params.y + dp(70)).coerceIn(dp(24), (display.heightPixels - dp(350)).coerceAtLeast(dp(24)))
+            p.y = (params.y + dp(70)).coerceIn(dp(24), (display.heightPixels - dp(440)).coerceAtLeast(dp(24)))
+            p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             expanded = runCatching {
                 panel.alpha = 0f
                 panel.scaleX = 0.96f
@@ -223,6 +264,24 @@ class FloatingBotController(private val service: AccessibilityService) {
         if (!expanded) return
         runCatching { windowManager.removeView(panel) }
         expanded = false
+    }
+
+    private fun submitTextCommand(input: EditText) {
+        val command = input.text?.toString()?.trim().orEmpty()
+        if (command.isBlank()) {
+            updatePanelState("Önce bir mesaj yaz")
+            return
+        }
+        val delivered = ZunoAccessibilityService.sendTextCommand(command)
+        if (delivered) {
+            input.text?.clear()
+            val keyboard = service.getSystemService(InputMethodManager::class.java)
+            keyboard?.hideSoftInputFromWindow(input.windowToken, 0)
+            input.clearFocus()
+            updatePanelState("Mesaj gönderildi: " + command.take(54))
+        } else {
+            updatePanelState("MCP bağlantısı yok · mesaj gönderilemedi")
+        }
     }
 
     private fun startListening() {
