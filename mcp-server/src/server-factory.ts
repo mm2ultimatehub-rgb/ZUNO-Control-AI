@@ -47,7 +47,7 @@ export function createZunoMcpServer(
 
   registerTool(
     "screen_read",
-    "Request a screenshot only after an Android MediaProjection session is implemented and explicitly approved. Current builds do not provide screenshot frames.",
+    "Return the latest screenshot from an active Android MediaProjection session. The device owner must start screen sharing and approve Android's system prompt first; the tool returns an error when capture is not active.",
     {}
   );
   registerTool(
@@ -57,7 +57,7 @@ export function createZunoMcpServer(
   );
   registerTool(
     "tap",
-    "Activate a clickable visible UI element using a node ID from the latest get_ui_tree result.",
+    "Activate a visible clickable node from the latest get_ui_tree result. Stale nodes and obvious high-impact controls are blocked on the Android device.",
     { node_id: z.string().min(1).max(200) }
   );
   registerTool(
