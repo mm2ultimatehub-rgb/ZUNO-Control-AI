@@ -34,6 +34,6 @@ Skills are concise operating policies for AI clients. They explain how to inspec
 ## Current limitations
 
 - One Android device per MCP host process.
-- No screenshot frames yet. Accessibility tree inspection cannot see arbitrary pixels, video, canvas-only content, or some custom-rendered controls.
+- Screenshot frames are available only while the user has explicitly approved a MediaProjection session. Accessibility tree inspection still cannot see arbitrary pixels, video, canvas-only content, or some custom-rendered controls.
 - The host exposes both local stdio MCP and an authenticated Streamable HTTP endpoint at /mcp. The HTTP endpoint uses a separate static bearer token and is suitable only for clients that accept API-key/Bearer authentication. ChatGPT custom MCP connections require an OAuth 2.1 authorization flow, which is not implemented yet.
 - The shared token is entered each time and is not persisted by the Android app.
