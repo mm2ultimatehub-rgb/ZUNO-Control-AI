@@ -37,7 +37,7 @@ The process prints operational status to stderr so the MCP stdio channel remains
 - MCP_BRIDGE_PORT: Android bridge port; defaults to 8787.
 - ZUNO_ALLOWED_PACKAGES: comma-separated list of package names allowed by open_app.
 
-Do not commit the token. Plain ws:// is not encrypted; use only on a trusted LAN or through a VPN/TLS proxy.
+Do not commit the token. Plain ws:// is not encrypted; use only on a trusted LAN or through a VPN/TLS proxy. Screenshot requests require the user to start Android screen sharing and approve the system consent prompt first.
 
 ## Remote MCP endpoint
 
