@@ -61,7 +61,7 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     fun connect(url: String, token: String) {
-        disconnect()
+        disconnect(stopScreenShare = false)
         try {
             val request = Request.Builder()
                 .url(url)
@@ -98,9 +98,12 @@ class ZunoAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun disconnect() {
+    fun disconnect(stopScreenShare: Boolean = true) {
         deviceSocket?.close(1000, "User disconnected")
         deviceSocket = null
+        if (stopScreenShare) {
+            stopService(Intent(this, ScreenCaptureService::class.java))
+        }
         BridgeUiState.update("Bağlantı kurulmadı")
     }
 
