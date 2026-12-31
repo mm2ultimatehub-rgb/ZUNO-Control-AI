@@ -45,6 +45,8 @@ private val ZunoText = Color(0xFFE6F2F2)
 private val ZunoMuted = Color(0xFF84A0A0)
 private val ZunoAccent = Color(0xFFA3F0F0)
 
+private const val DEFAULT_SERVER_BASE_URL = "https://zuno-control-ai-mcp-4txl.onrender.com"
+
 class MainActivity : ComponentActivity() {
     private val microphonePermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -131,7 +133,7 @@ private fun ZunoControlScreen() {
     val captureActive = captureStatus.startsWith("Ekran paylaşımı açık") ||
         captureStatus == "Paylaşılan uygulama görünmüyor"
 
-    var serverBaseUrl by remember { mutableStateOf("") }
+    var serverBaseUrl by remember { mutableStateOf(DEFAULT_SERVER_BASE_URL) }
     val deviceUrl = buildDeviceEndpoint(serverBaseUrl)
     val mcpUrl = buildMcpEndpoint(serverBaseUrl)
     var deviceToken by remember { mutableStateOf("") }
@@ -278,7 +280,7 @@ private fun ZunoControlScreen() {
                                 label = { Text("Tek sunucu adresi") },
                                 placeholder = { Text("https://sunucu-adin.onrender.com") }
                             )
-                            Text("Bu adresi bir kez gir. ZUNO, telefon ve MCP bağlantı linklerini kendisi oluşturur.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            Text("ZUNO sunucusu otomatik tanımlandı. Bu adresi değiştirmen gerekmiyor; telefon ve MCP bağlantı adresleri kendiliğinden hazırlanır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
                             OutlinedTextField(
                                 value = deviceUrl,
                                 onValueChange = {},
