@@ -182,6 +182,22 @@ class ZunoAccessibilityService : AccessibilityService() {
         BridgeUiState.update("Bağlantı kurulmadı")
     }
 
+    private fun startHeartbeat(socket: WebSocket) {
+        stopHeartbeat()
+        if (socket !== deviceSocket) return
+        socket.send(
+            JSONObject()
+                .put("type", "heartbeat")
+                .put("sent_at", System.currentTimeMillis())
+                .toString()
+        )
+        mainHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
+    }
+
+    private fun stopHeartbeat() {
+        mainHandler.removeCallbacks(heartbeatRunnable)
+    }
+
     private fun handleSocketMessage(socket: WebSocket, raw: String) {
         val request = try {
             JSONObject(raw)
