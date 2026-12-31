@@ -4,7 +4,7 @@ Native Android control for phones and tablets, with an MCP bridge for AI clients
 
 ## What is built
 
-- Android Kotlin + Jetpack Compose app with a responsive phone/tablet setup screen.\n- Compact draggable turquoise bot overlay, hosted by the enabled Accessibility service, expanding into a control panel on tap.\n- Tap-to-talk Turkish speech recognition; transcripts are forwarded to the paired MCP host and exposed through `get_latest_voice_command`.
+- Android Kotlin + Jetpack Compose app with a responsive phone/tablet setup screen.\n- Compact draggable turquoise bot overlay, hosted by the enabled Accessibility service, expanding into a control panel on tap.\n- Tap-to-talk Turkish speech recognition; transcripts are queued on the paired MCP host and exposed once through `get_latest_voice_command` (fresh commands expire after 60 seconds).
 - User-controlled Accessibility permission flow.
 - Android-initiated, authenticated WebSocket connection to the host computer.
 - Node.js/TypeScript MCP server over stdio and authenticated Streamable HTTP.
