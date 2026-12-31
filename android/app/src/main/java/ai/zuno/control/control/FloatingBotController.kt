@@ -146,7 +146,7 @@ class FloatingBotController(private val service: AccessibilityService) {
             setHintTextColor(0xFF84A0A0.toInt())
             setTextColor(0xFFE6F2F2.toInt())
             textSize = 13f
-            singleLine = true
+            setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_SEND
             setPadding(dp(12), 0, dp(10), 0)
             background = GradientDrawable().apply {
