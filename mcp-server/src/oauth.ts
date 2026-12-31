@@ -28,6 +28,10 @@ const clients = new Map<string, OAuthClient>();
 const codes = new Map<string, AuthCode>();
 const accessTokens = new Map<string, AccessGrant>();
 const refreshTokens = new Map<string, Omit<AccessGrant, "refreshHash"> & { previousHash?: string }>();
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const MAX_REGISTERED_CLIENTS = 500;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_LOGIN_ATTEMPTS = 5;
 const CODE_TTL_MS = 5 * 60 * 1000;
 const ACCESS_TTL_SECONDS = 60 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -115,6 +119,7 @@ function authParams(input: URLSearchParams): {
 }
 
 function htmlPage(params: URLSearchParams, error = ""): string {
+  const clientName = clients.get(params.get("client_id") ?? "")?.clientName ?? "MCP client";
   const hidden = ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "resource", "scope"]
     .map((key) => '<input type="hidden" name="' + key + '" value="' + escapeHtml(params.get(key) ?? "") + '">')
     .join("");
@@ -126,7 +131,7 @@ function htmlPage(params: URLSearchParams, error = ""): string {
   input{width:100%;padding:13px;border:1px solid #365256;border-radius:12px;background:#0b1214;color:#e6f2f2;font:inherit}
   button{width:100%;margin-top:22px;padding:14px;border:0;border-radius:14px;background:#a3f0f0;color:#102022;font-weight:700;font:inherit}
   .error{color:#ff9b9b}.scope{padding:12px;border-radius:12px;background:#1b2c2e}
-  </style><main><h1>ZUNO Control AI</h1><p>ChatGPT'nin Android cihazındaki ZUNO araçlarına erişmesine izin vermek için giriş yap.</p>
+  </style><main><h1>ZUNO Control AI</h1><p><strong>${escapeHtml(clientName)}</strong>, Android cihazındaki ZUNO araçlarına erişmek istiyor. İzin vermeden önce istemci adını kontrol et.</p>
   <div class="scope"><strong>İstenen izin: Cihaz kontrolü</strong><p>Bu izin ekran okuma, uygulama açma, dokunma, kaydırma ve metin yazma araçlarını kapsar. İşlemleri yalnızca senin bağlı Android cihazında yapar.</p></div>
   ${error ? '<p class="error">' + escapeHtml(error) + '</p>' : ""}
   <form method="post" action="/oauth/authorize">${hidden}
@@ -196,6 +201,10 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
       json(res, 400, { error: "invalid_client_metadata" });
       return true;
     }
+    if (clients.size >= MAX_REGISTERED_CLIENTS) {
+      json(res, 429, { error: "registration_limit_reached" });
+      return true;
+    }
     const redirects = body.redirect_uris;
     if (!Array.isArray(redirects) || redirects.length < 1 || redirects.length > 10 ||
         !redirects.every((uri) => typeof uri === "string" && validRedirectUri(uri))) {
@@ -252,12 +261,23 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
     const expectedPassword = process.env.MCP_OAUTH_PASSWORD ?? "";
     const suppliedUser = form.get("username") ?? "";
     const suppliedPassword = form.get("password") ?? "";
+    const remoteAddress = req.socket.remoteAddress ?? "unknown";
+    const now = Date.now();
+    const attempt = loginAttempts.get(remoteAddress);
+    if (attempt && attempt.resetAt > now && attempt.count >= MAX_LOGIN_ATTEMPTS) {
+      res.writeHead(429, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": String(Math.ceil((attempt.resetAt - now) / 1000)) });
+      res.end(htmlPage(form, "Çok fazla başarısız deneme. Bir süre sonra tekrar dene."));
+      return true;
+    }
     if (expectedPassword.length < 16 || !safeEqual(suppliedUser, expectedUser) ||
         !safeEqual(suppliedPassword, expectedPassword) || form.get("approve") !== "yes") {
+      const current = attempt && attempt.resetAt > now ? attempt : { count: 0, resetAt: now + LOGIN_WINDOW_MS };
+      loginAttempts.set(remoteAddress, { count: current.count + 1, resetAt: current.resetAt });
       res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(htmlPage(form, "Giriş başarısız veya yetkilendirme yapılandırılmamış."));
       return true;
     }
+    loginAttempts.delete(remoteAddress);
     const code = randomToken(32);
     codes.set(hash(code), { ...params, expiresAt: Date.now() + CODE_TTL_MS });
     const redirect = new URL(params.redirectUri);
