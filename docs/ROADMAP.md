@@ -14,13 +14,14 @@
 - [x] MediaProjection foreground service with Android's explicit capture consent
 - [x] Screenshot frame transport with size limits and frame lifecycle cleanup
 - [ ] Stronger redaction for sensitive screens and protected windows
-- [ ] Per-action confirmation for destructive and high-impact interactions
+- [ ] Local one-time confirmation UI for high-impact interactions
+- [x] Basic device-side block for obvious high-impact button labels
 - [ ] Token rotation, pairing screen, and encrypted local storage
 - [ ] Reconnect and connection health UI
 
 ## 0.4 — MCP client compatibility
 - [x] Streamable HTTP transport with bearer authentication for compatible hosted MCP clients
-- [ ] OAuth 2.1 authorization server flow for ChatGPT custom MCP connections
+- [ ] Verify ChatGPT custom-connector authentication on an eligible account; implement OAuth only if the selected connection mode requires it
 - [ ] Deployment example behind HTTPS
 - [ ] Separate setup guides for ChatGPT and Claude
 - [ ] Device selection and multi-device pairing
