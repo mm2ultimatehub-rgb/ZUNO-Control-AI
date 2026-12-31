@@ -49,12 +49,12 @@ export class DeviceBridge {
 
   private readonly upgradeHandler = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     if (!this.authorizeUpgrade(request)) {
-      socket.write("HTTP/1.1 401 Unauthorized\\r\\nConnection: close\\r\\n\\r\\n");
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
     }
     if (this.isPaired()) {
-      socket.write("HTTP/1.1 409 Conflict\\r\\nConnection: close\\r\\n\\r\\n");
+      socket.write("HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
     }
