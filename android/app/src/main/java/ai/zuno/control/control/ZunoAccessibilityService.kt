@@ -7,6 +7,8 @@ import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import ai.zuno.control.BridgeUiState
@@ -28,7 +30,10 @@ class ZunoAccessibilityService : AccessibilityService() {
             .build()
     }
     private var deviceSocket: WebSocket? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val nodeCache = mutableMapOf<String, AccessibilityNodeInfo>()
+    private var lastSnapshotPackage: String? = null
+    private var lastSnapshotAt: Long = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -37,7 +42,12 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Content is read only when the paired MCP client explicitly requests it.
+        if (
+            event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) {
+            nodeCache.clear()
+        }
     }
 
     override fun onInterrupt() {
@@ -105,22 +115,32 @@ class ZunoAccessibilityService : AccessibilityService() {
         val id = request.optString("id")
         val action = request.optString("action")
         val args = request.optJSONObject("args") ?: JSONObject()
-        val response = try {
-            val result = executeAction(action, args)
-            JSONObject()
-                .put("type", "response")
-                .put("id", id)
-                .put("ok", result.optBoolean("ok"))
-                .put("data", result.opt("data") ?: JSONObject.NULL)
-                .put("error", result.opt("error") ?: JSONObject.NULL)
-        } catch (error: Exception) {
-            JSONObject()
-                .put("type", "response")
-                .put("id", id)
-                .put("ok", false)
-                .put("error", error.message ?: "ACTION_FAILED")
+
+        val actionTask = {
+            val response = try {
+                val result = executeAction(action, args)
+                JSONObject()
+                    .put("type", "response")
+                    .put("id", id)
+                    .put("ok", result.optBoolean("ok"))
+                    .put("data", result.opt("data") ?: JSONObject.NULL)
+                    .put("error", result.opt("error") ?: JSONObject.NULL)
+            } catch (error: Exception) {
+                JSONObject()
+                    .put("type", "response")
+                    .put("id", id)
+                    .put("ok", false)
+                    .put("error", error.message ?: "ACTION_FAILED")
+            }
+            if (socket === deviceSocket) socket.send(response.toString())
         }
-        socket.send(response.toString())
+
+        if (action == "wait_for_screen") {
+            val delay = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
+            mainHandler.postDelayed(actionTask, delay)
+        } else {
+            mainHandler.post(actionTask)
+        }
     }
 
     private fun executeAction(action: String, args: JSONObject): JSONObject {
@@ -131,10 +151,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             "type_text" -> typeText(args.optString("text"))
             "press_back" -> success(JSONObject().put("performed", performGlobalAction(GLOBAL_ACTION_BACK)))
             "open_app" -> openApp(args.optString("package_name"))
-            "wait_for_screen" -> {
-                Thread.sleep(args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L))
-                success(readUiTree())
-            }
+            "wait_for_screen" -> success(readUiTree())
             "screen_read" -> readScreenImage()
             else -> failure("UNKNOWN_ACTION")
         }
@@ -142,13 +159,7 @@ class ZunoAccessibilityService : AccessibilityService() {
 
 
     private fun readScreenImage(): JSONObject {
-        var frame = ScreenCaptureService.latestFrame()
-        var attempts = 0
-        while (frame == null && attempts < 15) {
-            Thread.sleep(150L)
-            frame = ScreenCaptureService.latestFrame()
-            attempts += 1
-        }
+        val frame = ScreenCaptureService.latestFrame()
         if (frame == null) {
             return failure("SCREEN_CAPTURE_NOT_ACTIVE: start Android screen sharing and approve the system prompt first.")
         }
@@ -168,10 +179,13 @@ class ZunoAccessibilityService : AccessibilityService() {
             .put("nodes", JSONArray())
             .put("message", "No accessible active window.")
 
+        lastSnapshotPackage = root.packageName?.toString()
+        lastSnapshotAt = System.currentTimeMillis()
         val nodes = JSONArray()
         appendNode(root, "0", nodes, 0)
         return JSONObject()
-            .put("package", root.packageName?.toString() ?: "unknown")
+            .put("package", lastSnapshotPackage ?: "unknown")
+            .put("captured_at", lastSnapshotAt)
             .put("node_count", nodes.length())
             .put("nodes", nodes)
     }
@@ -215,8 +229,22 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     private fun tapNode(id: String): JSONObject {
+        val currentRoot = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+        if (
+            System.currentTimeMillis() - lastSnapshotAt > NODE_TTL_MS ||
+            currentRoot.packageName?.toString() != lastSnapshotPackage
+        ) {
+            nodeCache.clear()
+            return failure("STALE_NODE_ID: request get_ui_tree again.")
+        }
         val node = nodeCache[id] ?: return failure("STALE_NODE_ID: request get_ui_tree again.")
-        if (!node.isEnabled || !node.isClickable) return failure("NODE_NOT_CLICKABLE")
+        if (!node.refresh()) {
+            nodeCache.clear()
+            return failure("STALE_NODE_ID: request get_ui_tree again.")
+        }
+        if (!node.isVisibleToUser || !node.isEnabled || !node.isClickable) {
+            return failure("NODE_NOT_CLICKABLE_OR_VISIBLE")
+        }
         return success(JSONObject().put("performed", node.performAction(AccessibilityNodeInfo.ACTION_CLICK)))
     }
 
@@ -276,6 +304,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         private const val MAX_NODES = 300
         private const val MAX_DEPTH = 18
         private const val MAX_TEXT_LENGTH = 240
+        private const val NODE_TTL_MS = 10_000L
         private val PACKAGE_NAME = Regex("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$")
         @Volatile private var activeInstance: ZunoAccessibilityService? = null
 
