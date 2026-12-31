@@ -134,7 +134,7 @@ private fun ZunoControlScreen() {
     ) {
         Surface(Modifier.fillMaxSize(), color = ZunoBackground) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(
