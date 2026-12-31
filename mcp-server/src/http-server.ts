@@ -47,13 +47,13 @@ if (!Number.isInteger(publicPort) || publicPort < 1024 || publicPort > 65535) {
 
 const sessions = new Map<string, Session>();
 
-function authorized(req: IncomingMessage): boolean {
+async function authorized(req: IncomingMessage): Promise<boolean> {
   const value = req.headers.authorization ?? "";
   if (!value.startsWith("Bearer ")) return false;
   const bearer = value.slice(7);
   const actual = Buffer.from(bearer);
   const publicBase = (process.env.MCP_PUBLIC_BASE_URL ?? process.env.RENDER_EXTERNAL_URL ?? (process.env.RENDER_EXTERNAL_HOSTNAME ? "https://" + process.env.RENDER_EXTERNAL_HOSTNAME : "")).replace(/\/$/, "");
-  if (publicBase && isOAuthAccessToken(bearer, publicBase + "/mcp")) return true;
+  if (publicBase && await isOAuthAccessToken(bearer, publicBase + "/mcp")) return true;
   // Compare every configured key with constant-time equality; do not reveal
   // which provider key was accepted.
   let matched = false;
@@ -110,7 +110,7 @@ async function handleMcpRequest(req: IncomingMessage, res: ServerResponse, bridg
     respond(res, 403, "ORIGIN_NOT_ALLOWED: add this exact Origin to MCP_ALLOWED_ORIGINS.");
     return;
   }
-  if (!authorized(req)) {
+  if (!await authorized(req)) {
     const publicBase = (process.env.MCP_PUBLIC_BASE_URL ?? process.env.RENDER_EXTERNAL_URL ?? (process.env.RENDER_EXTERNAL_HOSTNAME ? "https://" + process.env.RENDER_EXTERNAL_HOSTNAME : "")).replace(/\/$/, "");
     const metadataUrl = publicBase + "/.well-known/oauth-protected-resource/mcp";
     res.writeHead(401, { "www-authenticate": 'Bearer realm="ZUNO Control AI", resource_metadata="' + metadataUrl + '", scope="zuno:control"', "content-type": "application/json", "cache-control": "no-store" });
