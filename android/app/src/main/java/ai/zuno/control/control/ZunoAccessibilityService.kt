@@ -691,7 +691,9 @@ class ZunoAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
             .build()
-        return success(JSONObject().put("accepted", dispatchGesture(gesture, null, null)))
+        val accepted = dispatchGesture(gesture, null, null)
+        if (!accepted) return failure("GESTURE_NOT_ACCEPTED: Android rejected the swipe.")
+        return success(JSONObject().put("accepted", true).put("performed", false).put("verification_required", true))
     }
 
     private fun typeText(text: String): JSONObject {
