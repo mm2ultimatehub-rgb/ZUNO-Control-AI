@@ -12,6 +12,8 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.widget.Toast
@@ -37,6 +39,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.net.HttpURLConnection
+import java.net.URL
 import ai.zuno.control.capture.ScreenCaptureService
 import ai.zuno.control.control.ZunoAccessibilityService
 
@@ -136,6 +140,8 @@ private fun ZunoControlScreen() {
         captureStatus == "Paylaşılan uygulama görünmüyor"
 
     var serverBaseUrl by remember { mutableStateOf(loadSecureSetting(context, "server_url").ifBlank { DEFAULT_SERVER_BASE_URL }) }
+    var serverHealthStatus by remember { mutableStateOf("Sunucu henüz kontrol edilmedi") }
+    var checkingServer by remember { mutableStateOf(false) }
     val deviceUrl = buildDeviceEndpoint(serverBaseUrl)
     val mcpUrl = buildMcpEndpoint(serverBaseUrl)
     var deviceToken by remember { mutableStateOf(loadSecureSetting(context, "device_token")) }
@@ -283,6 +289,19 @@ private fun ZunoControlScreen() {
                                 placeholder = { Text("https://sunucu-adin.onrender.com") }
                             )
                             Text("Sunucu adresi hazır. Normal kullanımda bu alanı değiştirmen gerekmez.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(serverHealthStatus, color = if (serverHealthStatus.startsWith("Sunucu çalışıyor")) ZunoAccent else ZunoMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                TextButton(
+                                    enabled = !checkingServer,
+                                    onClick = {
+                                        checkingServer = true
+                                        checkZunoServer(serverBaseUrl) { result ->
+                                            serverHealthStatus = result
+                                            checkingServer = false
+                                        }
+                                    }
+                                ) { Text(if (checkingServer) "Kontrol…" else "Sunucuyu kontrol et") }
+                            }
                             OutlinedTextField(
                                 value = deviceUrl,
                                 onValueChange = {},
@@ -507,6 +526,28 @@ private fun loadSecureSetting(context: Context, key: String): String {
 
 private fun saveSecureSetting(context: Context, key: String, value: String) {
     secureSettings(context)?.edit()?.putString(key, value)?.apply()
+}
+
+private fun checkZunoServer(baseUrl: String, onResult: (String) -> Unit) {
+    Thread {
+        val result = runCatching {
+            val base = parseServerBaseUrl(baseUrl) ?: error("Sunucu adresi geçersiz")
+            val url = URL(base.buildUpon().appendPath("health").build().toString())
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                if (connection.responseCode == 200) "Sunucu çalışıyor · bağlantı hazır"
+                else "Sunucu yanıtı: HTTP ${connection.responseCode}"
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrElse { "Sunucuya ulaşılamadı · interneti ve adresi kontrol et" }
+        Handler(Looper.getMainLooper()).post { onResult(result) }
+    }.start()
 }
 
 private fun buildDeviceEndpoint(value: String): String {
