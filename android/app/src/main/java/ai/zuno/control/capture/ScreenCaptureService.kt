@@ -145,9 +145,14 @@ class ScreenCaptureService : Service() {
         if (released || projection == null || width <= 0 || height <= 0) return
 
         val display = virtualDisplay ?: return
-        var nextReader: ImageReader? = null
+        val nextReader = try {
+            ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        } catch (_: Exception) {
+            BridgeUiState.updateCapture("Yeni ekran boyutu için görüntü alanı oluşturulamadı")
+            return
+        }
+
         try {
-            nextReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
             nextReader.setOnImageAvailableListener({ source ->
                 processLatestImage(source)
             }, workerHandler)
@@ -157,12 +162,11 @@ class ScreenCaptureService : Service() {
 
             val previousReader = imageReader
             imageReader = nextReader
-            nextReader = null
             previousReader?.setOnImageAvailableListener(null, null)
             previousReader?.close()
             latestCapturedFrame = null
         } catch (_: Exception) {
-            nextReader?.close()
+            runCatching { nextReader.close() }
             BridgeUiState.updateCapture("Ekran boyutu değiştirilemedi")
         }
     }
@@ -352,12 +356,14 @@ class ScreenCaptureService : Service() {
         private const val MAX_FRAME_BYTES = 1_500_000
         private const val JPEG_QUALITY = 65
         private const val FRAME_INTERVAL_MS = 700L
+        private const val MAX_FRAME_AGE_MS = 3_000L
 
         private data class CapturedFrame(val data: String, val capturedAt: Long)
         @Volatile private var latestCapturedFrame: CapturedFrame? = null
 
         fun latestFrame(): Pair<String, Long>? {
             val frame = latestCapturedFrame ?: return null
+            if (System.currentTimeMillis() - frame.capturedAt > MAX_FRAME_AGE_MS) return null
             return frame.data to frame.capturedAt
         }
     }
