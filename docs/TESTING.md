@@ -15,6 +15,7 @@ This checklist is for development verification. A CI build does not replace test
 - [ ] Return to the app and confirm the status updates.
 - [ ] Connect to the MCP host over a trusted private LAN using a random token of at least 32 characters.
 - [ ] Verify incorrect tokens are rejected and a second device cannot take over an active bridge.
+- [ ] Request device_status and verify connected/responsive state follows the Android heartbeat.
 - [ ] Request get_ui_tree and verify editable/password values are omitted.
 - [ ] Verify stale node IDs are rejected.
 - [ ] Verify ordinary node tap, screenshot-guided tap_at on a non-accessible control, swipe, Back, and non-password text entry.
@@ -23,6 +24,8 @@ This checklist is for development verification. A CI build does not replace test
 - [ ] Verify a password field cannot be used by type_text.
 - [ ] Verify obvious high-impact action labels are blocked from remote tap.
 - [ ] Start MediaProjection, approve Android's prompt, call screen_read, and check that an image is returned.
+- [ ] Call screen_watch with 3 frames and verify timestamps are unique and increase in capture order.
+- [ ] Verify duplicate or delayed frames are skipped and partial observations include an explanation.
 - [ ] Deny MediaProjection and verify screen_read returns SCREEN_CAPTURE_NOT_ACTIVE.
 - [ ] Stop sharing from the ZUNO screen and from the persistent notification.
 - [ ] Disconnect MCP and verify screen sharing also stops.
