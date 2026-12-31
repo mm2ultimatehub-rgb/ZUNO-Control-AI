@@ -62,28 +62,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val notificationPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) {
-        // Notifications are optional for the runtime grant, but the screen-share
-        // session still proceeds and Android keeps its foreground-service notice.
-        launchScreenCapturePrompt()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { ZunoControlScreen() }
     }
 
     fun requestScreenCapture() {
-        if (
-            Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            launchScreenCapturePrompt()
+        // MediaProjection consent is the required prompt. Notification permission is optional.
+        launchScreenCapturePrompt()
+    }
+
+    fun openNotificationSettings() {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         }
+        startActivity(intent)
     }
 
     private fun launchScreenCapturePrompt() {
@@ -213,6 +206,14 @@ private fun ZunoControlScreen() {
                                 color = ZunoMuted,
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            if (Build.VERSION.SDK_INT >= 33 && !notificationEnabled) {
+                                OutlinedButton(
+                                    onClick = { activity?.openNotificationSettings() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    border = BorderStroke(1.dp, ZunoLine),
+                                    shape = RoundedCornerShape(16.dp)
+                                ) { Text("Bildirimleri etkinleştir · isteğe bağlı") }
+                            }
                             Button(
                                 onClick = { activity?.requestScreenCapture() },
                                 modifier = Modifier.fillMaxWidth(),
