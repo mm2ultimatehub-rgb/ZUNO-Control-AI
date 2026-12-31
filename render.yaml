@@ -15,6 +15,10 @@ services:
         generateValue: true
       - key: MCP_CLAUDE_TOKEN
         generateValue: true
+      - key: MCP_OAUTH_USERNAME
+        value: "zuno"
+      - key: MCP_OAUTH_PASSWORD
+        sync: false
       - key: MCP_HTTP_HOST
         value: "0.0.0.0"
       - key: MCP_ALLOWED_ORIGINS
