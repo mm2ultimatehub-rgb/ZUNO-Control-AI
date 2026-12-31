@@ -169,6 +169,18 @@ private fun ZunoControlScreen() {
                     Text("Control AI", color = ZunoText, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
                     Text("Yüzen bot hazır olduğunda ekranın üzerinde görünür. Mikrofon yalnızca botun mikrofon düğmesine dokununca açılır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { activity?.requestMicrophonePermission() }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, ZunoLine), shape = RoundedCornerShape(16.dp)) { Text("Mikrofon iznini etkinleştir") }
+                    Surface(
+                        color = ZunoSurface,
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, ZunoLine)
+                    ) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("AI bağlantı merkezi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Text("Claude ve ChatGPT için ayrı kurulum yolları. Önce bilgisayardaki MCP sunucusunu çalıştır; ardından aşağıdan kullandığın istemciyi seç.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            ClientConnectionGuide()
+                        }
+                    }
+
                     Text(
                         "Telefon ve tablet için kullanıcı onaylı AI kontrol merkezi.",
                         color = ZunoMuted,
@@ -405,4 +417,42 @@ private fun isSafeBridgeUrl(value: String): Boolean {
         (ip[0] == 172 && ip[1] in 16..31) ||
         (ip[0] == 192 && ip[1] == 168
     )
+}
+
+
+@Composable
+private fun ClientConnectionGuide() {
+    var selected by remember { mutableStateOf("claude") }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = selected == "claude",
+            onClick = { selected = "claude" },
+            label = { Text("Claude") }
+        )
+        FilterChip(
+            selected = selected == "chatgpt",
+            onClick = { selected = "chatgpt" },
+            label = { Text("ChatGPT") }
+        )
+    }
+    if (selected == "claude") {
+        Text("Claude · iki bağlantı seçeneği", color = ZunoAccent, fontWeight = FontWeight.SemiBold)
+        Text("Claude Desktop (aynı bilgisayar)", color = ZunoText, fontWeight = FontWeight.Medium)
+        Text("En kolay yol: MCP sunucusunu bilgisayarında yerel stdio olarak çalıştır ve Claude Desktop MCP ayarına sunucuyu ekle. Bu yöntemde telefondaki WebSocket adresi Claude'a yapıştırılmaz; aynı MCP_BRIDGE_TOKEN bilgisayar sunucusu ve ZUNO uygulamasında kullanılır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+        Text("Claude Web / uzak connector", color = ZunoText, fontWeight = FontWeight.Medium)
+        Text("Herkese açık HTTPS /mcp adresi ve ayrı MCP_HTTP_TOKEN gerekir. Claude yüzeyinin statik Bearer/API key kabul etmesi gerekir; OAuth isteyen yüzeylerde mevcut sunucu tek başına yeterli değildir.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+    } else {
+        Text("ChatGPT · uzak MCP bağlantısı", color = ZunoAccent, fontWeight = FontWeight.SemiBold)
+        Text("ChatGPT'nin web sürümündeki desteklenen MCP bağlantı ayarından herkese açık HTTPS /mcp adresini ekle. MCP_HTTP_TOKEN yalnızca bağlantı ekranı API key / Bearer kimlik doğrulamasını sunuyorsa kullanılabilir.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+        Text("Önemli", color = ZunoText, fontWeight = FontWeight.Medium)
+        Text("ws://192.168…:8787/device adresi ChatGPT MCP adresi değildir; yalnızca telefon ile bilgisayar arasındaki özel köprüdür. ChatGPT mobil uygulamasına bu adresi yapıştırarak bağlanamazsın. OAuth istenirse mevcut sürümde OAuth sunucusu henüz yoktur.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+    }
+    Surface(color = ZunoBackground, shape = RoundedCornerShape(14.dp)) {
+        Text(
+            "Güvenlik: Telefon köprüsü için MCP_BRIDGE_TOKEN, AI istemcisi için farklı MCP_HTTP_TOKEN kullan. Token'ları herkese açık paylaşma.",
+            Modifier.padding(12.dp),
+            color = ZunoMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
 }
