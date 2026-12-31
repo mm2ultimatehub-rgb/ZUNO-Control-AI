@@ -358,8 +358,6 @@ private fun ZunoControlScreen() {
                                 }
                             )
                             ClientConnectionGuide(
-                                mcpUrl = mcpUrl,
-                                onMcpUrlChange = { mcpUrl = it },
                                 claudeToken = claudeToken,
                                 onClaudeTokenChange = { claudeToken = it }
                             )
@@ -487,8 +485,6 @@ private fun isSafeBridgeUrl(value: String): Boolean {
 
 @Composable
 private fun ClientConnectionGuide(
-    mcpUrl: String,
-    onMcpUrlChange: (String) -> Unit,
     claudeToken: String,
     onClaudeTokenChange: (String) -> Unit
 ) {
