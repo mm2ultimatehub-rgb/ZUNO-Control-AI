@@ -386,11 +386,27 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     private fun swipe(args: JSONObject): JSONObject {
-        val metrics = resources.displayMetrics
-        val startX = (args.optDouble("start_x") * metrics.widthPixels).toFloat()
-        val startY = (args.optDouble("start_y") * metrics.heightPixels).toFloat()
-        val endX = (args.optDouble("end_x") * metrics.widthPixels).toFloat()
-        val endY = (args.optDouble("end_y") * metrics.heightPixels).toFloat()
+        val normalized = listOf(
+            args.optDouble("start_x", Double.NaN),
+            args.optDouble("start_y", Double.NaN),
+            args.optDouble("end_x", Double.NaN),
+            args.optDouble("end_y", Double.NaN)
+        )
+        if (normalized.any { !it.isFinite() || it !in 0.0..1.0 }) {
+            return failure("INVALID_COORDINATES: swipe values must be between 0 and 1.")
+        }
+
+        val root = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+        val bounds = Rect()
+        root.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) {
+            return failure("ACTIVE_WINDOW_BOUNDS_UNAVAILABLE")
+        }
+
+        val startX = (bounds.left + normalized[0] * (bounds.width() - 1)).toFloat()
+        val startY = (bounds.top + normalized[1] * (bounds.height() - 1)).toFloat()
+        val endX = (bounds.left + normalized[2] * (bounds.width() - 1)).toFloat()
+        val endY = (bounds.top + normalized[3] * (bounds.height() - 1)).toFloat()
         val duration = args.optLong("duration_ms", 350L).coerceIn(100L, 2000L)
 
         val path = Path().apply {
