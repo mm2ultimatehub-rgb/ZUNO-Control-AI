@@ -220,12 +220,12 @@ await new Promise<void>((resolve, reject) => {
 
 const externalUrl = process.env.RENDER_EXTERNAL_URL ?? process.env.PUBLIC_BASE_URL ?? "";
 if (externalUrl) {
-  process.stderr.write("[ZUNO] Android device URL: " + externalUrl.replace(/^https:/, "wss:") + "/device\\n");
-  process.stderr.write("[ZUNO] Remote MCP URL: " + externalUrl + "/mcp\\n");
+  process.stderr.write("[ZUNO] Android device URL: " + externalUrl.replace(/^https:/, "wss:") + "/device\n");
+  process.stderr.write("[ZUNO] Remote MCP URL: " + externalUrl + "/mcp\n");
 } else {
-  process.stderr.write("[ZUNO] Combined listener: " + publicHost + ":" + publicPort + "\\n");
-  process.stderr.write("[ZUNO] Local Android URL: ws://<HOST_LAN_IP>:" + publicPort + "/device\\n");
-  process.stderr.write("[ZUNO] Local MCP URL: http://<HOST_LAN_IP>:" + publicPort + "/mcp\\n");
+  process.stderr.write("[ZUNO] Combined listener: " + publicHost + ":" + publicPort + "\n");
+  process.stderr.write("[ZUNO] Local Android URL: ws://<HOST_LAN_IP>:" + publicPort + "/device\n");
+  process.stderr.write("[ZUNO] Local MCP URL: http://<HOST_LAN_IP>:" + publicPort + "/mcp\n");
 }
 
 async function shutdown() {
