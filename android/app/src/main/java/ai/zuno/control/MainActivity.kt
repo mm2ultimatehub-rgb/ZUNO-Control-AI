@@ -701,7 +701,7 @@ private fun ClientConnectionGuide(
             style = MaterialTheme.typography.bodySmall
         )
         Text(
-            "ChatGPT'nin korumalı MCP akışı OAuth yetkilendirmesi ister. ZUNO'nun bu sürümündeki sabit Bearer anahtarı ChatGPT OAuth yerine geçmez; bu nedenle burada çalışan gibi görünen ama bağlanmayacak bir token alanı göstermiyorum.",
+            "ChatGPT özel MCP bağlantısında sunucu için desteklenen bir kimlik doğrulama yöntemi seçilmelidir; OAuth seçeneklerden biridir, her bağlantıda zorunlu değildir. ZUNO bu sürümde ChatGPT için ayrı bir kimlik doğrulama akışı sunmuyor. Bu nedenle Claude anahtarını ChatGPT'ye vermeni veya burada çalışmayan bir bağlantı alanı kullanmanı önermiyorum.",
             color = ZunoMuted,
             style = MaterialTheme.typography.bodySmall
         )
