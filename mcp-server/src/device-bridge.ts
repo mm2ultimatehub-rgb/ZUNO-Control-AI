@@ -19,6 +19,21 @@ export type VoiceCommand = {
   receivedAt: number;
 };
 
+export type ScreenActivity = {
+  id: string;
+  packageName: string;
+  eventType: number;
+  contentChangeTypes: number;
+  occurredAt: number;
+  receivedAt: number;
+};
+
+type ScreenActivityWaiter = {
+  sinceMs: number;
+  resolve: (activity: ScreenActivity | null) => void;
+  timeout: NodeJS.Timeout;
+};
+
 function safeTokenMatch(expected: string, received: string): boolean {
   const left = Buffer.from(expected);
   const right = Buffer.from(received);
@@ -46,6 +61,8 @@ export class DeviceBridge {
   private readonly wsServer = new WebSocketServer({ noServer: true });
   private readonly token: string;
   private readonly voiceCommands: VoiceCommand[] = [];
+  private readonly screenActivities: ScreenActivity[] = [];
+  private readonly screenActivityWaiters = new Set<ScreenActivityWaiter>();
   private lastHeartbeatAt: number | null = null;
   private attachedServer: Server | null = null;
 
@@ -150,6 +167,29 @@ export class DeviceBridge {
     };
   }
 
+  /** Return recent screen-change metadata without exposing visible text or screenshots. */
+  getRecentScreenActivity(sinceMs = 0, limit = 10): ScreenActivity[] {
+    return this.screenActivities
+      .filter((activity) => activity.occurredAt > sinceMs)
+      .slice(-Math.min(20, Math.max(1, limit)));
+  }
+
+  /** Wait for the next accessibility screen-change event after the supplied timestamp. */
+  waitForScreenChange(sinceMs: number, timeoutMs: number): Promise<ScreenActivity | null> {
+    const latest = [...this.screenActivities].reverse().find((activity) => activity.occurredAt > sinceMs);
+    if (latest) return Promise.resolve(latest);
+
+    return new Promise((resolve) => {
+      let waiter: ScreenActivityWaiter;
+      const timeout = setTimeout(() => {
+        this.screenActivityWaiters.delete(waiter);
+        resolve(null);
+      }, Math.min(10_000, Math.max(250, timeoutMs)));
+      waiter = { sinceMs, resolve, timeout };
+      this.screenActivityWaiters.add(waiter);
+    });
+  }
+
   /** Return each fresh, explicitly spoken command at most once. */
   consumeNextVoiceCommand(): Omit<VoiceCommand, "receivedAt"> | null {
     const freshAfter = Date.now() - 60_000;
@@ -199,6 +239,46 @@ export class DeviceBridge {
       if (this.socket) this.lastHeartbeatAt = Date.now();
       return;
     }
+    if (message.type === "screen_activity") {
+      const activityMessage = message as {
+        package_name?: unknown;
+        event_type?: unknown;
+        content_change_types?: unknown;
+        occurred_at?: unknown;
+      };
+      const packageName = typeof activityMessage.package_name === "string"
+        ? activityMessage.package_name.trim().slice(0, 160)
+        : "";
+      const eventType = Number(activityMessage.event_type);
+      const occurredAt = Number(activityMessage.occurred_at);
+      const contentChangeTypes = Number(activityMessage.content_change_types ?? 0);
+      if (
+        packageName &&
+        Number.isInteger(eventType) &&
+        Number.isFinite(occurredAt) &&
+        Math.abs(Date.now() - occurredAt) <= 60_000
+      ) {
+        const activity: ScreenActivity = {
+          id: randomUUID(),
+          packageName,
+          eventType,
+          contentChangeTypes: Number.isInteger(contentChangeTypes) ? contentChangeTypes : 0,
+          occurredAt,
+          receivedAt: Date.now()
+        };
+        this.screenActivities.push(activity);
+        while (this.screenActivities.length > 50) this.screenActivities.shift();
+
+        for (const waiter of this.screenActivityWaiters) {
+          if (activity.occurredAt > waiter.sinceMs) {
+            clearTimeout(waiter.timeout);
+            this.screenActivityWaiters.delete(waiter);
+            waiter.resolve(activity);
+          }
+        }
+      }
+      return;
+    }
     if (message.type === "voice_command") {
       const text = typeof (message as { text?: unknown }).text === "string"
         ? (message as { text: string }).text.trim().slice(0, 500)
@@ -236,6 +316,11 @@ export class DeviceBridge {
 
   async stop(): Promise<void> {
     this.failPending("BRIDGE_STOPPED");
+    for (const waiter of this.screenActivityWaiters) {
+      clearTimeout(waiter.timeout);
+      waiter.resolve(null);
+      this.screenActivityWaiters.delete(waiter);
+    }
     this.socket?.close();
     if (this.attachedServer) {
       this.attachedServer.removeListener("upgrade", this.upgradeHandler);
