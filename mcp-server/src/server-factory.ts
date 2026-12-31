@@ -20,15 +20,31 @@ export function createZunoMcpServer(
       if (validationError) {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
+      const isDeviceAction = ["tap", "tap_at", "swipe", "type_text", "press_back", "open_app"].includes(name);
       const result = await bridge.request(name, args);
       if (!result.ok) {
+        if (isDeviceAction) {
+          const checked = await bridge.request("wait_for_screen", { timeout_ms: 900 });
+          return {
+            isError: true,
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: result.error,
+                verification: checked.ok ? checked.data : { error: checked.error },
+                next_step: name === "tap_at"
+                  ? "Refresh screen_read and get_ui_tree before deciding whether to retry."
+                  : "Use the returned fresh UI tree before choosing another action; do not reuse stale node IDs."
+              })
+            }]
+          };
+        }
         return { isError: true, content: [{ type: "text", text: result.error }] };
       }
 
       const actionData = result.data && typeof result.data === "object"
         ? result.data as Record<string, unknown>
         : null;
-      const isDeviceAction = ["tap", "tap_at", "swipe", "type_text", "press_back", "open_app"].includes(name);
       let verification: unknown = null;
       if (isDeviceAction && actionData && (
         actionData.performed === true || actionData.performed === false || name === "open_app"
