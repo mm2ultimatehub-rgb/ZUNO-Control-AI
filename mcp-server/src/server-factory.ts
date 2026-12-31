@@ -70,7 +70,7 @@ export function createZunoMcpServer(
   );
   registerTool(
     "swipe",
-    "Swipe using normalized screen coordinates between 0 and 1.",
+    "Swipe within the active app window using normalized x/y coordinates between 0 and 1.",
     {
       start_x: z.number().min(0).max(1),
       start_y: z.number().min(0).max(1),
