@@ -280,7 +280,7 @@ private fun ZunoControlScreen() {
                                 label = { Text("Tek sunucu adresi") },
                                 placeholder = { Text("https://sunucu-adin.onrender.com") }
                             )
-                            Text("ZUNO sunucusu otomatik tanımlandı. Bu adresi değiştirmen gerekmiyor; telefon ve MCP bağlantı adresleri kendiliğinden hazırlanır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            Text("Sunucu adresi hazır. Normal kullanımda bu alanı değiştirmen gerekmez.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
                             OutlinedTextField(
                                 value = deviceUrl,
                                 onValueChange = {},
@@ -295,13 +295,23 @@ private fun ZunoControlScreen() {
                                     ) { Text("Kopyala") }
                                 }
                             )
+                            Text(
+                                "Cihaz anahtarı yalnızca ilk eşleştirmede gerekir. Anahtarı Render panelindeki Environment bölümünde MCP_BRIDGE_TOKEN satırından kopyala.",
+                                color = ZunoMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(
+                                onClick = {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dashboard.render.com/web/srv-dcqvkm6c6qcc73ftrvig/env")))
+                                }
+                            ) { Text("Cihaz anahtarını aç · Render") }
                             OutlinedTextField(
                                 value = deviceToken,
                                 onValueChange = { deviceToken = it },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
-                                label = { Text("Cihaz anahtarı") },
+                                label = { Text("MCP_BRIDGE_TOKEN") },
                                 trailingIcon = {
                                     TextButton(
                                         enabled = deviceToken.isNotBlank(),
