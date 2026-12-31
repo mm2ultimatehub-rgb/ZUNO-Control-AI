@@ -1,13 +1,19 @@
 package ai.zuno.control
 
+import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import ai.zuno.control.capture.ScreenCaptureService
 import ai.zuno.control.control.ZunoAccessibilityService
 
 private val ZunoBackground = Color(0xFF0B1214)
@@ -35,26 +42,77 @@ private val ZunoMuted = Color(0xFF84A0A0)
 private val ZunoAccent = Color(0xFFA3F0F0)
 
 class MainActivity : ComponentActivity() {
+    private val screenCapturePermission = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        } else {
+            BridgeUiState.updateCapture("Ekran paylaşımı izni verilmedi")
+        }
+    }
+
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        // Notifications are optional for the runtime grant, but the screen-share
+        // session still proceeds and Android keeps its foreground-service notice.
+        launchScreenCapturePrompt()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { ZunoControlScreen() }
+    }
+
+    fun requestScreenCapture() {
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            launchScreenCapturePrompt()
+        }
+    }
+
+    private fun launchScreenCapturePrompt() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        screenCapturePermission.launch(manager.createScreenCaptureIntent())
+    }
+
+    fun stopScreenCapture() {
+        stopService(Intent(this, ScreenCaptureService::class.java))
     }
 }
 
 @Composable
 private fun ZunoControlScreen() {
     val context = LocalContext.current
+    val activity = context as? MainActivity
     val lifecycleOwner = LocalLifecycleOwner.current
     val connectionStatus by BridgeUiState.status.collectAsState()
+    val captureStatus by BridgeUiState.captureStatus.collectAsState()
     var serverUrl by remember { mutableStateOf("ws://192.168.1.10:8787/device") }
     var sharedToken by remember { mutableStateOf("") }
     var accessEnabled by remember { mutableStateOf(isAccessibilityEnabled(context)) }
+    var notificationEnabled by remember { mutableStateOf(isNotificationPermissionGranted(context)) }
     var feedback by remember { mutableStateOf("") }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 accessEnabled = isAccessibilityEnabled(context)
+                notificationEnabled = isNotificationPermissionGranted(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -96,7 +154,7 @@ private fun ZunoControlScreen() {
                         border = BorderStroke(1.dp, ZunoLine)
                     ) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Cihaz erişimi", style = MaterialTheme.typography.titleMedium)
+                            Text("1 · Cihaz erişimi", style = MaterialTheme.typography.titleMedium)
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -112,7 +170,7 @@ private fun ZunoControlScreen() {
                                 ) { Text("Android ayarları") }
                             }
                             Text(
-                                "Bu izin, erişilebilir arayüz öğelerini okumak ve kullanıcı adına dokunma hareketleri yapmak için kullanılır.",
+                                "Bu özel Android izni, ekrandaki erişilebilir arayüz öğelerini okumak ve dokunma/kaydırma eylemlerini gerçekleştirmek içindir. Android ayarlarında ZUNO servisini sen etkinleştirirsin.",
                                 color = ZunoMuted,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -125,7 +183,43 @@ private fun ZunoControlScreen() {
                         border = BorderStroke(1.dp, ZunoLine)
                     ) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("MCP bilgisayarı", style = MaterialTheme.typography.titleMedium)
+                            Text("2 · Ekran paylaşımı", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                captureStatus,
+                                color = if (captureStatus.startsWith("Ekran paylaşımı açık")) ZunoAccent else ZunoMuted
+                            )
+                            Text(
+                                "Görsel okuma için Android'in kendi ekran paylaşım penceresi açılır. Paylaşımı başlatmadan önce hangi ekranın paylaşılacağını Android'de sen seçersin. Üstteki kalıcı bildirimden veya buradan durdurabilirsin.",
+                                color = ZunoMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                if (notificationEnabled) "Bildirim izni: açık" else "Bildirim izni: kapalı (isteğe bağlı)",
+                                color = ZunoMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Button(
+                                onClick = { activity?.requestScreenCapture() },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = ZunoAccent, contentColor = ZunoBackground),
+                                shape = RoundedCornerShape(16.dp)
+                            ) { Text("Ekran paylaşımını başlat") }
+                            OutlinedButton(
+                                onClick = { activity?.stopScreenCapture() },
+                                modifier = Modifier.fillMaxWidth(),
+                                border = BorderStroke(1.dp, ZunoLine),
+                                shape = RoundedCornerShape(16.dp)
+                            ) { Text("Ekran paylaşımını durdur") }
+                        }
+                    }
+
+                    Surface(
+                        color = ZunoSurface,
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, ZunoLine)
+                    ) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("3 · MCP bilgisayarı", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(
                                 value = serverUrl,
                                 onValueChange = { serverUrl = it },
@@ -143,7 +237,7 @@ private fun ZunoControlScreen() {
                                 label = { Text("Paylaşılan gizli anahtar") }
                             )
                             Text(
-                                "Anahtarı yalnızca kendi bilgisayarındaki MCP sunucusuyla eşleştir. Bu sürüm anahtarı uygulama kapanınca saklamaz.",
+                                "Anahtarı yalnızca kendi bilgisayarındaki MCP sunucusuyla eşleştir. Bu sürüm anahtarı uygulama kapanınca saklamaz. ws:// şifreli değildir; yalnızca güvendiğin yerel ağda kullan.",
                                 color = ZunoMuted,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -186,16 +280,12 @@ private fun ZunoControlScreen() {
                         border = BorderStroke(1.dp, ZunoLine)
                     ) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Bu sürümde", style = MaterialTheme.typography.titleMedium)
-                            Text("• Görünür arayüz öğelerini okuma", color = ZunoText)
-                            Text("• Tıklanabilir öğeye dokunma ve kaydırma", color = ZunoText)
-                            Text("• Normal metin alanına yazma ve geri gitme", color = ZunoText)
-                            Text("• İzin listesinde olan uygulamayı açma", color = ZunoText)
-                            Text(
-                                "Ekran görüntüsü aktarımı henüz etkin değil. Bunun için ayrıca MediaProjection onayı ve güvenli kare aktarımı geliştirilecek.",
-                                color = ZunoMuted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            Text("İzin özeti", style = MaterialTheme.typography.titleMedium)
+                            Text("• İnternet: uygulamanın bağlantı kurması için otomatik izin.", color = ZunoText)
+                            Text("• Erişilebilirlik: arayüzü okuma ve dokunma için sen etkinleştirirsin.", color = ZunoText)
+                            Text("• Ekran yakalama: her oturumda Android'in sistem onayı gerekir.", color = ZunoText)
+                            Text("• Bildirim: Android 13+ sürümlerde isteğe bağlı, oturum bilgisini görünür tutmak için.", color = ZunoText)
+                            Text("• Diğer uygulamaların üzerinde gösterme, dosyalar, kişiler, konum ve SMS izinleri istenmez.", color = ZunoText)
                         }
                     }
                 }
@@ -215,4 +305,9 @@ private fun isAccessibilityEnabled(context: Context): Boolean {
         setString(enabled)
         any { it.equals(expected, ignoreCase = true) }
     }
+}
+
+private fun isNotificationPermissionGranted(context: Context): Boolean {
+    return Build.VERSION.SDK_INT < 33 ||
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 }
