@@ -12,9 +12,13 @@ Native Android control for phones and tablets, with an MCP bridge for AI clients
 - Skill files for safe inspection, task planning, touch control, tablet layouts, and recovery.
 - GitHub Actions checks for the Android debug build and MCP TypeScript compile.
 
-## Not ready yet
+## Current development status
 
-Consent-based screenshot capture through Android MediaProjection is now implemented in the Android app and exposed by the MCP screen_read tool. Remaining work includes ChatGPT-compatible OAuth 2.1, encrypted token storage, per-action confirmation for high-impact actions, device testing, and signed release APK delivery. A bearer-authenticated Streamable HTTP endpoint is available for clients that support API-key/Bearer authentication. This is an early development build, not a finished unattended-control product.
+Implemented: consent-based Android MediaProjection capture and MCP image results; Accessibility tree inspection; taps, swipe, ordinary text entry, Back, and allowlisted app launch; authenticated device WebSocket; stdio and bearer-authenticated Streamable HTTP MCP transports; permission onboarding and security skills.
+
+Still in progress: device-level approval UI, more complete semantic privacy filtering, encrypted token storage, multi-device pairing, ChatGPT/Claude account-specific connection verification, Android device testing, and signed release APK delivery. A label-based guard blocks obvious high-impact buttons from remote taps, but it is not a complete confirmation system.
+
+This is an early development build, not a finished unattended-control product.
 
 The accessibility tree is not a screenshot. It cannot reliably read canvas/video content or custom views that do not expose accessibility nodes. Visual capture requires the user to start screen sharing and approve Android's system prompt. The Accessibility tree alone is not a screenshot.
 
