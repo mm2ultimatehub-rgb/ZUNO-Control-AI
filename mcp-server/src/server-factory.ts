@@ -61,6 +61,14 @@ export function createZunoMcpServer(
     { node_id: z.string().min(1).max(200) }
   );
   registerTool(
+    "tap_at",
+    "Tap a visible control by normalized x/y coordinates relative to the active app window. Use only after screen_read returned a fresh screenshot. The Android device checks for obvious high-impact labels before the tap.",
+    {
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1)
+    }
+  );
+  registerTool(
     "swipe",
     "Swipe using normalized screen coordinates between 0 and 1.",
     {

@@ -7,7 +7,8 @@ The Android app is the user-visible control point. The user turns on the Accessi
 
 The service handles a deliberately small command protocol:
 - get_ui_tree
-- tap
+- tap (fresh node ID)
+- tap_at (coordinates within the active app window, requiring a fresh approved screenshot)
 - swipe
 - type_text
 - press_back

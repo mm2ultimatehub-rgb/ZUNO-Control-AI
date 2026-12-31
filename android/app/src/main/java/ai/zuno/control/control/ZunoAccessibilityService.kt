@@ -150,6 +150,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         return when (action) {
             "get_ui_tree" -> success(readUiTree())
             "tap" -> tapNode(args.optString("node_id"))
+            "tap_at" -> tapAt(args)
             "swipe" -> swipe(args)
             "type_text" -> typeText(args.optString("text"))
             "press_back" -> success(JSONObject().put("performed", performGlobalAction(GLOBAL_ACTION_BACK)))
@@ -185,7 +186,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         lastSnapshotPackage = root.packageName?.toString()
         lastSnapshotAt = System.currentTimeMillis()
         val nodes = JSONArray()
-        appendNode(root, "0", nodes, 0)
+        appendNode(root, "0", nodes, 0, redactSubtree = false)
         return JSONObject()
             .put("package", lastSnapshotPackage ?: "unknown")
             .put("captured_at", lastSnapshotAt)
@@ -197,7 +198,8 @@ class ZunoAccessibilityService : AccessibilityService() {
         node: AccessibilityNodeInfo,
         path: String,
         output: JSONArray,
-        depth: Int
+        depth: Int,
+        redactSubtree: Boolean
     ) {
         if (output.length() >= MAX_NODES || depth > MAX_DEPTH) return
 
@@ -205,7 +207,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         nodeCache[id] = node
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
-        val protected = node.isPassword || node.isEditable
+        val protected = redactSubtree || node.isPassword || node.isEditable
 
         val item = JSONObject()
             .put("id", id)
@@ -227,8 +229,120 @@ class ZunoAccessibilityService : AccessibilityService() {
         for (index in 0 until node.childCount) {
             if (output.length() >= MAX_NODES) break
             val child = node.getChild(index) ?: continue
-            appendNode(child, "$path.$index", output, depth + 1)
+            appendNode(child, "$path.$index", output, depth + 1, protected)
         }
+    }
+
+
+    private fun tapAt(args: JSONObject): JSONObject {
+        if (ScreenCaptureService.latestFrame() == null) {
+            return failure("FRESH_SCREEN_CAPTURE_REQUIRED: call screen_read after the user starts screen sharing before using visual coordinates.")
+        }
+
+        val normalizedX = args.optDouble("x", Double.NaN)
+        val normalizedY = args.optDouble("y", Double.NaN)
+        if (!normalizedX.isFinite() || !normalizedY.isFinite() ||
+            normalizedX !in 0.0..1.0 || normalizedY !in 0.0..1.0
+        ) {
+            return failure("INVALID_COORDINATES: x and y must be between 0 and 1.")
+        }
+
+        val root = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+        val rootBounds = Rect()
+        root.getBoundsInScreen(rootBounds)
+        if (rootBounds.width() <= 0 || rootBounds.height() <= 0) {
+            return failure("ACTIVE_WINDOW_BOUNDS_UNAVAILABLE")
+        }
+        val pixelX = rootBounds.left + (normalizedX * (rootBounds.width() - 1)).toInt()
+        val pixelY = rootBounds.top + (normalizedY * (rootBounds.height() - 1)).toInt()
+
+        if (hasHighImpactLabelAtPoint(root, pixelX, pixelY, 0)) {
+            return failure("DIRECT_USER_ACTION_REQUIRED: a visible label near this coordinate indicates a high-impact action. Complete it manually on the device.")
+        }
+
+        val target = findClickableNodeAt(root, pixelX, pixelY, 0)
+        if (target != null) {
+            if (hasHighImpactLabelInAncestors(target)) {
+                return failure("DIRECT_USER_ACTION_REQUIRED: the control near this coordinate may perform a high-impact action. Complete it manually on the device.")
+            }
+            if (!target.isVisibleToUser || !target.isEnabled || !target.isClickable) {
+                return failure("TARGET_NOT_CLICKABLE_OR_VISIBLE")
+            }
+            return success(
+                JSONObject()
+                    .put("method", "accessibility_click")
+                    .put("performed", target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            )
+        }
+
+        // Some canvas and custom-rendered controls do not expose accessibility
+        // nodes. A short gesture is allowed only against a fresh approved frame.
+        val path = Path().apply {
+            moveTo(pixelX.toFloat(), pixelY.toFloat())
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 80L))
+            .build()
+        return success(
+            JSONObject()
+                .put("method", "coordinate_gesture")
+                .put("accepted", dispatchGesture(gesture, null, null))
+        )
+    }
+
+
+    private fun hasHighImpactLabelAtPoint(
+        node: AccessibilityNodeInfo,
+        x: Int,
+        y: Int,
+        depth: Int
+    ): Boolean {
+        if (depth > MAX_DEPTH || !node.isVisibleToUser) return false
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (!bounds.contains(x, y)) return false
+
+        val label = listOfNotNull(
+            node.text?.toString(),
+            node.contentDescription?.toString()
+        ).joinToString(" ").lowercase()
+        if (HIGH_IMPACT_LABEL.containsMatchIn(label)) return true
+
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            if (hasHighImpactLabelAtPoint(child, x, y, depth + 1)) return true
+        }
+        return false
+    }
+
+    private fun findClickableNodeAt(
+        node: AccessibilityNodeInfo,
+        x: Int,
+        y: Int,
+        depth: Int
+    ): AccessibilityNodeInfo? {
+        if (depth > MAX_DEPTH || !node.isVisibleToUser) return null
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (!bounds.contains(x, y)) return null
+
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            val childTarget = findClickableNodeAt(child, x, y, depth + 1)
+            if (childTarget != null) return childTarget
+        }
+        return if (node.isClickable && node.isEnabled) node else null
+    }
+
+    private fun hasHighImpactLabelInAncestors(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth <= 5) {
+            if (containsHighImpactActionLabel(current, 0)) return true
+            current = current.parent
+            depth += 1
+        }
+        return false
     }
 
     private fun tapNode(id: String): JSONObject {
@@ -272,11 +386,27 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     private fun swipe(args: JSONObject): JSONObject {
-        val metrics = resources.displayMetrics
-        val startX = (args.optDouble("start_x") * metrics.widthPixels).toFloat()
-        val startY = (args.optDouble("start_y") * metrics.heightPixels).toFloat()
-        val endX = (args.optDouble("end_x") * metrics.widthPixels).toFloat()
-        val endY = (args.optDouble("end_y") * metrics.heightPixels).toFloat()
+        val normalized = listOf(
+            args.optDouble("start_x", Double.NaN),
+            args.optDouble("start_y", Double.NaN),
+            args.optDouble("end_x", Double.NaN),
+            args.optDouble("end_y", Double.NaN)
+        )
+        if (normalized.any { !it.isFinite() || it !in 0.0..1.0 }) {
+            return failure("INVALID_COORDINATES: swipe values must be between 0 and 1.")
+        }
+
+        val root = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+        val bounds = Rect()
+        root.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) {
+            return failure("ACTIVE_WINDOW_BOUNDS_UNAVAILABLE")
+        }
+
+        val startX = (bounds.left + normalized[0] * (bounds.width() - 1)).toFloat()
+        val startY = (bounds.top + normalized[1] * (bounds.height() - 1)).toFloat()
+        val endX = (bounds.left + normalized[2] * (bounds.width() - 1)).toFloat()
+        val endY = (bounds.top + normalized[3] * (bounds.height() - 1)).toFloat()
         val duration = args.optLong("duration_ms", 350L).coerceIn(100L, 2000L)
 
         val path = Path().apply {
