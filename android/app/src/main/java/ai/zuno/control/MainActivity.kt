@@ -43,6 +43,12 @@ private val ZunoMuted = Color(0xFF84A0A0)
 private val ZunoAccent = Color(0xFFA3F0F0)
 
 class MainActivity : ComponentActivity() {
+    private val microphonePermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        BridgeUiState.updateVoice(if (granted) "Mikrofon izni verildi · bota dokunup konuş" else "Mikrofon izni verilmedi")
+    }
+
     private val screenCapturePermission = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -65,11 +71,29 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { ZunoControlScreen() }
+        handleBotIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleBotIntent(intent)
+    }
+
+    private fun handleBotIntent(intent: Intent?) {
+        when (intent?.action) {
+            ACTION_START_SCREEN_SHARE -> launchScreenCapturePrompt()
+            ACTION_REQUEST_MICROPHONE -> microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     fun requestScreenCapture() {
         // MediaProjection consent is the required prompt. Notification permission is optional.
         launchScreenCapturePrompt()
+    }
+
+    fun requestMicrophonePermission() {
+        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     fun openNotificationSettings() {
@@ -86,6 +110,11 @@ class MainActivity : ComponentActivity() {
 
     fun stopScreenCapture() {
         stopService(Intent(this, ScreenCaptureService::class.java))
+    }
+
+    companion object {
+        const val ACTION_START_SCREEN_SHARE = "ai.zuno.control.action.START_SCREEN_SHARE"
+        const val ACTION_REQUEST_MICROPHONE = "ai.zuno.control.action.REQUEST_MICROPHONE"
     }
 }
 
@@ -138,6 +167,8 @@ private fun ZunoControlScreen() {
                 ) {
                     Text("ZUNO", color = ZunoAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Text("Control AI", color = ZunoText, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
+                    Text("Yüzen bot hazır olduğunda ekranın üzerinde görünür. Mikrofon yalnızca botun mikrofon düğmesine dokununca açılır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { activity?.requestMicrophonePermission() }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, ZunoLine), shape = RoundedCornerShape(16.dp)) { Text("Mikrofon iznini etkinleştir") }
                     Text(
                         "Telefon ve tablet için kullanıcı onaylı AI kontrol merkezi.",
                         color = ZunoMuted,
