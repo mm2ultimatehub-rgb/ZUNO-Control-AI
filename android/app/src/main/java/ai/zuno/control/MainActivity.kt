@@ -175,6 +175,20 @@ private fun ZunoControlScreen() {
                                 color = ZunoMuted,
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            Text(
+                                "Android 13+ sürümünde APK elle kurulduğu için erişilebilirlik kilitliyse, uygulama bilgisindeki Kısıtlanmış ayarlara yalnızca bu APK'nın kaynağına güveniyorsan izin ver.",
+                                color = ZunoMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                    context.startActivity(appInfo)
+                                },
+                                border = BorderStroke(1.dp, ZunoLine)
+                            ) { Text("Uygulama bilgisi") }
                         }
                     }
 
