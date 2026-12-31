@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -174,8 +175,7 @@ class ScreenCaptureService : Service() {
     private fun processLatestImage(source: ImageReader) {
         var image: Image? = null
         var paddedBitmap: Bitmap? = null
-        var croppedBitmap: Bitmap? = null
-        var scaledBitmap: Bitmap? = null
+        var encodedBitmap: Bitmap? = null
 
         try {
             val currentImage = source.acquireLatestImage() ?: return
@@ -201,27 +201,26 @@ class ScreenCaptureService : Service() {
                 Bitmap.Config.ARGB_8888
             )
             paddedBitmap.copyPixelsFromBuffer(buffer)
-            croppedBitmap = Bitmap.createBitmap(paddedBitmap, 0, 0, width, height)
-
             val scale = min(1f, MAX_IMAGE_SIDE.toFloat() / max(width, height).toFloat())
-            scaledBitmap = if (scale < 1f) {
-                Bitmap.createScaledBitmap(
-                    croppedBitmap,
-                    (width * scale).toInt().coerceAtLeast(1),
-                    (height * scale).toInt().coerceAtLeast(1),
-                    true
-                )
-            } else {
-                croppedBitmap
-            }
+            val cropAndScale = Matrix().apply { setScale(scale, scale) }
+            // Crop row-stride padding and resize in one bitmap operation to reduce peak memory.
+            encodedBitmap = Bitmap.createBitmap(
+                paddedBitmap,
+                0,
+                0,
+                width,
+                height,
+                cropAndScale,
+                true
+            )
 
             val output = ByteArrayOutputStream()
-            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
+            encodedBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
             var bytes = output.toByteArray()
 
             if (bytes.size > MAX_FRAME_BYTES) {
                 output.reset()
-                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 45, output)
+                encodedBitmap.compress(Bitmap.CompressFormat.JPEG, 45, output)
                 bytes = output.toByteArray()
             }
 
@@ -236,8 +235,7 @@ class ScreenCaptureService : Service() {
             // Keep the last successfully captured frame; do not crash the service.
         } finally {
             image?.close()
-            if (scaledBitmap !== croppedBitmap) scaledBitmap?.recycle()
-            croppedBitmap?.recycle()
+            if (encodedBitmap !== paddedBitmap) encodedBitmap?.recycle()
             paddedBitmap?.recycle()
         }
     }
