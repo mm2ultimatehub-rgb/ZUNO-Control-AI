@@ -50,10 +50,12 @@ export MCP_BRIDGE_TOKEN="$(openssl rand -hex 32)"
 export MCP_HTTP_TOKEN="$(openssl rand -hex 32)"
 export MCP_BRIDGE_PORT="8787"
 export MCP_HTTP_PORT="8788"
+export MCP_HTTP_HOST="127.0.0.1"
+export MCP_ALLOWED_ORIGINS="https://claude.ai,https://chatgpt.com"
 export ZUNO_ALLOWED_PACKAGES="com.android.settings"
 npm run dev:http
 ```
 
-Expose only the MCP HTTP endpoint through HTTPS, for example https://your-domain.example/mcp. Keep the Android bridge port private and do not publish port 8787. Configure the client to send MCP_HTTP_TOKEN as an Authorization: Bearer token. Claude custom connectors document API-key authentication with the Authorization: Bearer scheme.
+The HTTP MCP server binds to 127.0.0.1 by default. Put an authenticated HTTPS reverse proxy on the same host to expose only /mcp, for example https://your-domain.example/mcp. Keep both the loopback MCP process and Android bridge port private; do not publish port 8787. Configure MCP_ALLOWED_ORIGINS as a comma-separated list of exact Origin values when the client sends that header. Configure the client to send MCP_HTTP_TOKEN as an Authorization: Bearer token. Claude custom connectors document API-key authentication with the Authorization: Bearer scheme.
 
 **ChatGPT custom MCP connections are not ready with this static-token mode.** ChatGPT expects an OAuth 2.1 authorization flow for authenticated custom MCP servers; this repository does not include that authorization server yet. Do not disable authentication just to make a connector appear to work.
