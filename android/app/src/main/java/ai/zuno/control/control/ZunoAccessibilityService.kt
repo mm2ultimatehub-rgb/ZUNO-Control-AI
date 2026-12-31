@@ -482,14 +482,18 @@ class ZunoAccessibilityService : AccessibilityService() {
             activeInstance?.disconnect()
         }
 
-        fun sendVoiceCommand(transcript: String) {
+        fun sendVoiceCommand(transcript: String): Boolean {
             val safeText = transcript.trim().take(500)
-            if (safeText.isBlank()) return
-            val event = JSONObject()
-                .put("type", "voice_command")
-                .put("text", safeText)
-                .put("captured_at", System.currentTimeMillis())
-            activeInstance?.deviceSocket?.send(event.toString())
+            if (safeText.isBlank()) return false
+            val socket = activeInstance?.deviceSocket ?: return false
+            if (socket.send(
+                JSONObject()
+                    .put("type", "voice_command")
+                    .put("text", safeText)
+                    .put("captured_at", System.currentTimeMillis())
+                    .toString()
+            )) return true
+            return false
         }
     }
 }
