@@ -182,6 +182,8 @@ export function isOAuthAccessToken(token: string, resource: string): boolean {
 }
 
 export async function handleOAuthRequest(req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> {
+  const isOAuthPath = path.startsWith("/oauth/") || path.startsWith("/.well-known/oauth-");
+  if (!isOAuthPath) return false;
   const origin = baseUrl();
   if (req.method === "GET" && (path === "/.well-known/oauth-protected-resource/mcp" ||
       path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-authorization-server")) {
