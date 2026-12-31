@@ -322,6 +322,7 @@ private fun isSafeBridgeUrl(value: String): Boolean {
     }
     val scheme = uri.scheme?.lowercase() ?: return false
     val host = uri.host?.lowercase()?.trim('[', ']') ?: return false
+    if (uri.encodedPath != "/device" || uri.userInfo != null || uri.query != null) return false
 
     if (scheme == "wss") return true
     if (scheme != "ws") return false
