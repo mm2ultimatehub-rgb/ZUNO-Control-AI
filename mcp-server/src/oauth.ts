@@ -24,11 +24,6 @@ type AccessGrant = {
   refreshHash: string;
 };
 
-const clients = new Map<string, OAuthClient>();
-const codes = new Map<string, AuthCode>();
-const accessTokens = new Map<string, AccessGrant>();
-const refreshTokens = new Map<string, Omit<AccessGrant, "refreshHash"> & { previousHash?: string }>();
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const MAX_REGISTERED_CLIENTS = 500;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -36,6 +31,62 @@ const CODE_TTL_MS = 5 * 60 * 1000;
 const ACCESS_TTL_SECONDS = 60 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SCOPE = "zuno:control";
+
+type RefreshGrant = Omit<AccessGrant, "refreshHash">;
+
+async function oauthStore<T = unknown>(
+  action: "get" | "put" | "take" | "delete" | "count",
+  namespace: string,
+  key = "",
+  value?: unknown,
+  expiresAt?: number
+): Promise<T | null> {
+  const url = process.env.SUPABASE_URL;
+  const apiKey = process.env.SUPABASE_ANON_KEY;
+  const secret = process.env.MCP_OAUTH_STORE_SECRET;
+  if (!url || !apiKey || !secret) {
+    throw new Error("Durable OAuth storage is not configured. Set SUPABASE_URL, SUPABASE_ANON_KEY and MCP_OAUTH_STORE_SECRET.");
+  }
+  const response = await fetch(url.replace(/\\/$/, "") + "/rest/v1/rpc/zuno_oauth_state", {
+    method: "POST",
+    headers: {
+      apikey: apiKey,
+      authorization: "Bearer " + apiKey,
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      p_secret: secret,
+      p_action: action,
+      p_namespace: namespace,
+      p_key: key,
+      p_value: value ?? null,
+      p_expires_at: expiresAt ? new Date(expiresAt).toISOString() : null
+    }),
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 240);
+    throw new Error("OAuth storage request failed (" + response.status + "): " + detail);
+  }
+  return await response.json() as T;
+}
+
+function getState<T>(namespace: string, key: string): Promise<T | null> {
+  return oauthStore<T>("get", namespace, key);
+}
+function putState(namespace: string, key: string, value: unknown, expiresAt?: number): Promise<unknown> {
+  return oauthStore("put", namespace, key, value, expiresAt);
+}
+function takeState<T>(namespace: string, key: string): Promise<T | null> {
+  return oauthStore<T>("take", namespace, key);
+}
+function deleteState(namespace: string, key: string): Promise<unknown> {
+  return oauthStore("delete", namespace, key);
+}
+function countState(namespace: string): Promise<number> {
+  return oauthStore<{ count: number }>("count", namespace).then((result) => Number(result?.count ?? 0));
+}
+
 
 function baseUrl(): string {
   const configured = process.env.MCP_PUBLIC_BASE_URL ?? process.env.RENDER_EXTERNAL_URL ??
@@ -101,7 +152,7 @@ function escapeHtml(value: string): string {
   })[char] ?? char);
 }
 
-function authParams(input: URLSearchParams): {
+async function authParams(input: URLSearchParams): Promise<{
   clientId: string; redirectUri: string; challenge: string; state: string; resource: string; scope: string;
 } | null {
   const clientId = input.get("client_id") ?? "";
@@ -110,7 +161,7 @@ function authParams(input: URLSearchParams): {
   const state = input.get("state") ?? "";
   const resource = input.get("resource") ?? "";
   const scope = input.get("scope") ?? SCOPE;
-  const client = clients.get(clientId);
+  const client = await getState<OAuthClient>("clients", clientId);
   if (!client || !client.redirectUris.includes(redirectUri) || !validRedirectUri(redirectUri)) return null;
   if (input.get("response_type") !== "code" || input.get("code_challenge_method") !== "S256") return null;
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(challenge) || state.length < 8 || state.length > 512) return null;
@@ -118,8 +169,9 @@ function authParams(input: URLSearchParams): {
   return { clientId, redirectUri, challenge, state, resource, scope };
 }
 
-function htmlPage(params: URLSearchParams, error = ""): string {
-  const clientName = clients.get(params.get("client_id") ?? "")?.clientName ?? "MCP client";
+async function htmlPage(params: URLSearchParams, error = ""): Promise<string> {
+  const client = await getState<OAuthClient>("clients", params.get("client_id") ?? "");
+  const clientName = client?.clientName ?? "MCP client";
   const hidden = ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "resource", "scope"]
     .map((key) => '<input type="hidden" name="' + key + '" value="' + escapeHtml(params.get(key) ?? "") + '">')
     .join("");
@@ -171,11 +223,12 @@ export function oauthDiscovery(path: string): unknown | null {
   return null;
 }
 
-export function isOAuthAccessToken(token: string, resource: string): boolean {
-  const grant = accessTokens.get(hash(token));
+export async function isOAuthAccessToken(token: string, resource: string): Promise<boolean> {
+  const tokenHash = hash(token);
+  const grant = await getState<AccessGrant>("access", tokenHash);
   if (!grant) return false;
   if (grant.expiresAt <= Date.now() || grant.resource !== resource || grant.scope !== SCOPE) {
-    accessTokens.delete(hash(token));
+    await deleteState("access", tokenHash);
     return false;
   }
   return true;
@@ -203,7 +256,7 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
       json(res, 400, { error: "invalid_client_metadata" });
       return true;
     }
-    if (clients.size >= MAX_REGISTERED_CLIENTS) {
+    if (await countState("clients") >= MAX_REGISTERED_CLIENTS) {
       json(res, 429, { error: "registration_limit_reached" });
       return true;
     }
@@ -225,7 +278,7 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
       grantTypes: ["authorization_code", "refresh_token"],
       responseTypes: ["code"]
     };
-    clients.set(clientId, client);
+    await putState("clients", clientId, client);
     json(res, 201, {
       client_id: clientId,
       client_name: client.clientName,
@@ -239,12 +292,12 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
 
   if (path === "/oauth/authorize" && req.method === "GET") {
     const params = new URLSearchParams(new URL(req.url ?? "/", origin).search);
-    if (!authParams(params)) {
+    if (!await authParams(params)) {
       json(res, 400, { error: "invalid_request", error_description: "Invalid client, redirect URI, PKCE or resource." });
       return true;
     }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-    res.end(htmlPage(params));
+    res.end(await htmlPage(params));
     return true;
   }
 
@@ -254,7 +307,7 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
       json(res, 400, { error: "invalid_request" });
       return true;
     }
-    const params = authParams(form);
+    const params = await authParams(form);
     if (!params) {
       json(res, 400, { error: "invalid_request", error_description: "Authorization request validation failed." });
       return true;
@@ -265,23 +318,23 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
     const suppliedPassword = form.get("password") ?? "";
     const remoteAddress = req.socket.remoteAddress ?? "unknown";
     const now = Date.now();
-    const attempt = loginAttempts.get(remoteAddress);
+    const attempt = await getState<{ count: number; resetAt: number }>("login", remoteAddress);
     if (attempt && attempt.resetAt > now && attempt.count >= MAX_LOGIN_ATTEMPTS) {
       res.writeHead(429, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": String(Math.ceil((attempt.resetAt - now) / 1000)) });
-      res.end(htmlPage(form, "Çok fazla başarısız deneme. Bir süre sonra tekrar dene."));
+      res.end(await htmlPage(form, "Çok fazla başarısız deneme. Bir süre sonra tekrar dene."));
       return true;
     }
     if (expectedPassword.length < 16 || !safeEqual(suppliedUser, expectedUser) ||
         !safeEqual(suppliedPassword, expectedPassword) || form.get("approve") !== "yes") {
       const current = attempt && attempt.resetAt > now ? attempt : { count: 0, resetAt: now + LOGIN_WINDOW_MS };
-      loginAttempts.set(remoteAddress, { count: current.count + 1, resetAt: current.resetAt });
+      await putState("login", remoteAddress, { count: current.count + 1, resetAt: current.resetAt }, current.resetAt);
       res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(htmlPage(form, "Giriş başarısız veya yetkilendirme yapılandırılmamış."));
+      res.end(await htmlPage(form, "Giriş başarısız veya yetkilendirme yapılandırılmamış."));
       return true;
     }
-    loginAttempts.delete(remoteAddress);
+    await deleteState("login", remoteAddress);
     const code = randomToken(32);
-    codes.set(hash(code), { ...params, expiresAt: Date.now() + CODE_TTL_MS });
+    await putState("codes", hash(code), { ...params, expiresAt: Date.now() + CODE_TTL_MS }, Date.now() + CODE_TTL_MS);
     const redirect = new URL(params.redirectUri);
     redirect.searchParams.set("code", code);
     redirect.searchParams.set("state", params.state);
@@ -301,15 +354,14 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
       json(res, 400, { error: "invalid_client" });
       return true;
     }
-    const client = clients.get(form.get("client_id") ?? "");
+    const client = await getState<OAuthClient>("clients", form.get("client_id") ?? "");
     if (!client) {
       json(res, 400, { error: "invalid_client" });
       return true;
     }
     if (form.get("grant_type") === "authorization_code") {
       const code = form.get("code") ?? "";
-      const stored = codes.get(hash(code));
-      codes.delete(hash(code));
+      const stored = await takeState<AuthCode>("codes", hash(code));
       const verifier = form.get("code_verifier") ?? "";
       const redirectUri = form.get("redirect_uri") ?? "";
       const challenge = /^[A-Za-z0-9._~-]{43,128}$/.test(verifier) ? createHash("sha256").update(verifier).digest("base64url") : "";
@@ -321,8 +373,8 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
       const accessToken = randomToken();
       const refreshToken = randomToken();
       const grant = { clientId: client.clientId, resource: stored.resource, scope: stored.scope, expiresAt: Date.now() + ACCESS_TTL_SECONDS * 1000 };
-      accessTokens.set(hash(accessToken), { ...grant, refreshHash: hash(refreshToken) });
-      refreshTokens.set(hash(refreshToken), { ...grant, expiresAt: Date.now() + REFRESH_TTL_MS });
+      await putState("access", hash(accessToken), { ...grant, refreshHash: hash(refreshToken) }, grant.expiresAt);
+      await putState("refresh", hash(refreshToken), { ...grant, expiresAt: Date.now() + REFRESH_TTL_MS }, Date.now() + REFRESH_TTL_MS);
       json(res, 200, {
         access_token: accessToken,
         token_type: "Bearer",
@@ -335,18 +387,17 @@ export async function handleOAuthRequest(req: IncomingMessage, res: ServerRespon
     if (form.get("grant_type") === "refresh_token") {
       const oldToken = form.get("refresh_token") ?? "";
       const oldHash = hash(oldToken);
-      const grant = refreshTokens.get(oldHash);
+      const grant = await takeState<RefreshGrant>("refresh", oldHash);
       if (!grant || grant.expiresAt <= Date.now() || grant.clientId !== client.clientId ||
           grant.resource !== form.get("resource")) {
         json(res, 400, { error: "invalid_grant" });
         return true;
       }
-      refreshTokens.delete(oldHash);
       const accessToken = randomToken();
       const refreshToken = randomToken();
       const nextGrant = { ...grant, expiresAt: Date.now() + ACCESS_TTL_SECONDS * 1000 };
-      accessTokens.set(hash(accessToken), { ...nextGrant, refreshHash: hash(refreshToken) });
-      refreshTokens.set(hash(refreshToken), { ...nextGrant, expiresAt: Date.now() + REFRESH_TTL_MS });
+      await putState("access", hash(accessToken), { ...nextGrant, refreshHash: hash(refreshToken) }, nextGrant.expiresAt);
+      await putState("refresh", hash(refreshToken), { ...nextGrant, expiresAt: Date.now() + REFRESH_TTL_MS }, Date.now() + REFRESH_TTL_MS);
       json(res, 200, {
         access_token: accessToken,
         token_type: "Bearer",
