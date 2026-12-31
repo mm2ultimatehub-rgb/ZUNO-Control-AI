@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: zuno-control-ai-mcp
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: mcp-server
+    buildCommand: npm install && npm run build
+    startCommand: npm run start:http
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22.16.0"
+      - key: MCP_BRIDGE_TOKEN
+        generateValue: true
+      - key: MCP_CLAUDE_TOKEN
+        generateValue: true
+      - key: MCP_HTTP_HOST
+        value: "0.0.0.0"
+      - key: MCP_ALLOWED_ORIGINS
+        value: "https://claude.ai,https://chatgpt.com"
+      - key: ZUNO_ALLOWED_PACKAGES
+        value: "com.android.settings"
