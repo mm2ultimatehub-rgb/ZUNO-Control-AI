@@ -1,5 +1,6 @@
 package ai.zuno.control.control
 
+import android.app.AlertDialog
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
@@ -10,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import ai.zuno.control.BridgeUiState
 import ai.zuno.control.capture.ScreenCaptureService
@@ -52,8 +54,13 @@ class ZunoAccessibilityService : AccessibilityService() {
         }
     }
     private val nodeCache = mutableMapOf<String, AccessibilityNodeInfo>()
+    private val pendingHighImpactApprovals = mutableSetOf<String>()
+    private val approvedHighImpactActions = mutableMapOf<String, Long>()
     private var lastSnapshotPackage: String? = null
     private var lastSnapshotAt: Long = 0L
+    private var lastScreenReadPackage: String? = null
+    private var lastScreenReadAt: Long = 0L
+    private var lastScreenReadActivityAt: Long = 0L
     private var lastScreenActivityAt: Long = 0L
     private var lastScreenActivitySignature: String? = null
     private var lastScreenActivitySignatureAt: Long = 0L
@@ -74,6 +81,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             current.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         ) {
             nodeCache.clear()
+            lastSnapshotAt = 0L
         }
         sendScreenActivity(current)
     }
@@ -280,8 +288,8 @@ class ZunoAccessibilityService : AccessibilityService() {
         }
 
         if (action == "wait_for_screen") {
-            val delay = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
-            mainHandler.postDelayed({ actionTask() }, delay)
+            val timeout = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
+            scheduleStableScreenResponse(timeout, actionTask)
         } else {
             mainHandler.post { actionTask() }
         }
@@ -294,7 +302,11 @@ class ZunoAccessibilityService : AccessibilityService() {
             "tap_at" -> tapAt(args)
             "swipe" -> swipe(args)
             "type_text" -> typeText(args.optString("text"))
-            "press_back" -> success(JSONObject().put("performed", performGlobalAction(GLOBAL_ACTION_BACK)))
+            "press_back" -> if (performGlobalAction(GLOBAL_ACTION_BACK)) {
+                success(JSONObject().put("performed", true))
+            } else {
+                failure("ACTION_NOT_PERFORMED: Android rejected the Back action.")
+            }
             "open_app" -> openApp(args.optString("package_name"))
             "wait_for_screen" -> success(readUiTree())
             "screen_read" -> readScreenImage()
@@ -304,17 +316,57 @@ class ZunoAccessibilityService : AccessibilityService() {
 
 
     private fun readScreenImage(): JSONObject {
-        val frame = ScreenCaptureService.latestFrame()
-        if (frame == null) {
-            return failure("SCREEN_CAPTURE_NOT_ACTIVE: start Android screen sharing and approve the system prompt first.")
+        var frame = ScreenCaptureService.latestFrame()
+        for (attempt in 0 until 3) {
+            val age = frame?.let { System.currentTimeMillis() - it.second } ?: Long.MAX_VALUE
+            if (frame != null && age in 0..2_500L) break
+            if (attempt < 2) {
+                try { Thread.sleep(100L) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return failure("SCREEN_READ_INTERRUPTED")
+                }
+                frame = ScreenCaptureService.latestFrame()
+            }
         }
-
+        val current = frame ?: return failure(
+            "SCREEN_CAPTURE_NOT_ACTIVE: start Android screen sharing and approve the system prompt first."
+        )
+        val ageMs = System.currentTimeMillis() - current.second
+        if (ageMs !in 0..2_500L) {
+            return failure("SCREEN_FRAME_STALE: no fresh frame arrived after three short retries.")
+        }
+        if (lastScreenActivityAt > current.second) {
+            return failure("SCREEN_STATE_CHANGED: the UI changed after this frame; wait for stability and read again.")
+        }
+        val activePackage = rootInActiveWindow?.packageName?.toString()
+        lastScreenReadPackage = activePackage
+        lastScreenReadAt = current.second
+        lastScreenReadActivityAt = lastScreenActivityAt
         return success(
             JSONObject()
                 .put("mimeType", "image/jpeg")
-                .put("data", frame.first)
-                .put("capturedAt", frame.second)
+                .put("data", current.first)
+                .put("capturedAt", current.second)
+                .put("frameAgeMs", ageMs)
+                .put("activePackage", activePackage ?: JSONObject.NULL)
+                .put("uiObservedAt", System.currentTimeMillis())
         )
+    }
+
+    private fun scheduleStableScreenResponse(timeoutMs: Long, action: () -> Unit) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        val check = object : Runnable {
+            override fun run() {
+                val now = System.currentTimeMillis()
+                val quietFor = now - lastScreenActivityAt
+                if (quietFor >= 350L || now >= deadline) {
+                    action()
+                } else {
+                    mainHandler.postDelayed(this, 120L)
+                }
+            }
+        }
+        mainHandler.postDelayed(check, 250L)
     }
 
     private fun readUiTree(): JSONObject {
@@ -376,8 +428,15 @@ class ZunoAccessibilityService : AccessibilityService() {
 
 
     private fun tapAt(args: JSONObject): JSONObject {
-        if (ScreenCaptureService.latestFrame() == null) {
-            return failure("FRESH_SCREEN_CAPTURE_REQUIRED: call screen_read after the user starts screen sharing before using visual coordinates.")
+        val approvedFrame = ScreenCaptureService.latestFrame()
+            ?: return failure("FRESH_SCREEN_CAPTURE_REQUIRED: call screen_read after the user starts screen sharing before using visual coordinates.")
+        val frameAge = System.currentTimeMillis() - lastScreenReadAt
+        if (frameAge !in 0..2_500L) {
+            return failure("SCREEN_FRAME_STALE: call screen_read again immediately before tap_at.")
+        }
+        val currentPackage = rootInActiveWindow?.packageName?.toString()
+        if (currentPackage.isNullOrBlank() || currentPackage != lastScreenReadPackage || lastScreenActivityAt > lastScreenReadActivityAt) {
+            return failure("SCREEN_STATE_CHANGED: refresh screen_read and get_ui_tree before tapping.")
         }
 
         val normalizedX = args.optDouble("x", Double.NaN)
@@ -397,23 +456,29 @@ class ZunoAccessibilityService : AccessibilityService() {
         val pixelX = rootBounds.left + (normalizedX * (rootBounds.width() - 1)).toInt()
         val pixelY = rootBounds.top + (normalizedY * (rootBounds.height() - 1)).toInt()
 
-        if (hasHighImpactLabelAtPoint(root, pixelX, pixelY, 0)) {
-            return failure("DIRECT_USER_ACTION_REQUIRED: a visible label near this coordinate indicates a high-impact action. Complete it manually on the device.")
-        }
-
         val target = findClickableNodeAt(root, pixelX, pixelY, 0)
         if (target != null) {
-            if (hasHighImpactLabelInAncestors(target)) {
-                return failure("DIRECT_USER_ACTION_REQUIRED: the control near this coordinate may perform a high-impact action. Complete it manually on the device.")
-            }
+            if (!target.refresh()) return failure("STALE_TARGET: request get_ui_tree and screen_read again.")
             if (!target.isVisibleToUser || !target.isEnabled || !target.isClickable) {
                 return failure("TARGET_NOT_CLICKABLE_OR_VISIBLE")
             }
-            return success(
-                JSONObject()
-                    .put("method", "accessibility_click")
-                    .put("performed", target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-            )
+            if (isHighImpactControl(target) || hasHighImpactLabelInAncestors(target)) {
+                val label = nodeActionLabel(target)
+                val key = highImpactKey(root.packageName?.toString(), label, target)
+                if (requestHighImpactApproval(key, label)) {
+                    return failure("USER_CONFIRMATION_REQUIRED: approve this one action on the phone, then refresh the UI tree and retry.")
+                }
+            }
+            val performed = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            if (!performed) return failure("ACTION_NOT_PERFORMED: Android returned false for accessibility click.")
+            return success(JSONObject().put("method", "accessibility_click").put("performed", true))
+        }
+        if (hasHighImpactLabelAtPoint(root, pixelX, pixelY, 0)) {
+            val label = "Koordinattaki yüksek etkili kontrol"
+            val key = root.packageName.toString() + "|coordinate:" + pixelX + ":" + pixelY
+            if (requestHighImpactApproval(key, label)) {
+                return failure("USER_CONFIRMATION_REQUIRED: approve this one action on the phone, then retry with a fresh screen_read.")
+            }
         }
 
         // Some canvas and custom-rendered controls do not expose accessibility
@@ -424,10 +489,15 @@ class ZunoAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 80L))
             .build()
+        val accepted = dispatchGesture(gesture, null, null)
+        if (!accepted) return failure("GESTURE_NOT_ACCEPTED: Android rejected the coordinate gesture.")
         return success(
             JSONObject()
                 .put("method", "coordinate_gesture")
-                .put("accepted", dispatchGesture(gesture, null, null))
+                .put("accepted", true)
+                .put("performed", false)
+                .put("verification_required", true)
+                .put("message", "Gesture queued by Android; completion is not confirmed. Call wait_for_screen and inspect the result before deciding whether to retry.")
         )
     }
 
@@ -475,17 +545,6 @@ class ZunoAccessibilityService : AccessibilityService() {
         return if (node.isClickable && node.isEnabled) node else null
     }
 
-    private fun hasHighImpactLabelInAncestors(node: AccessibilityNodeInfo): Boolean {
-        var current: AccessibilityNodeInfo? = node
-        var depth = 0
-        while (current != null && depth <= 5) {
-            if (containsHighImpactActionLabel(current, 0)) return true
-            current = current.parent
-            depth += 1
-        }
-        return false
-    }
-
     private fun tapNode(id: String): JSONObject {
         val currentRoot = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
         if (
@@ -503,25 +562,92 @@ class ZunoAccessibilityService : AccessibilityService() {
         if (!node.isVisibleToUser || !node.isEnabled || !node.isClickable) {
             return failure("NODE_NOT_CLICKABLE_OR_VISIBLE")
         }
-        if (containsHighImpactActionLabel(node, 0)) {
-            return failure("DIRECT_USER_ACTION_REQUIRED: this control may send, publish, purchase, transfer, delete, reset, or change account security. Complete this step manually on the device.")
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.isEmpty) return failure("NODE_BOUNDS_UNAVAILABLE")
+        if (isHighImpactControl(node) || hasHighImpactLabelInAncestors(node)) {
+            val label = nodeActionLabel(node)
+            val key = highImpactKey(lastSnapshotPackage, label, node)
+            if (requestHighImpactApproval(key, label)) {
+                return failure("USER_CONFIRMATION_REQUIRED: approve this one action on the phone, then request a fresh get_ui_tree and retry.")
+            }
         }
-        return success(JSONObject().put("performed", node.performAction(AccessibilityNodeInfo.ACTION_CLICK)))
+        val performed = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (!performed) return failure("ACTION_NOT_PERFORMED: Android returned false for accessibility click.")
+        return success(JSONObject().put("performed", true).put("verifiedNode", id))
     }
 
+    private fun nodeOwnLabel(node: AccessibilityNodeInfo): String =
+        listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+            .joinToString(" ").trim().take(120)
 
-    private fun containsHighImpactActionLabel(node: AccessibilityNodeInfo, depth: Int): Boolean {
-        if (depth > 5) return false
-        val label = listOfNotNull(
-            node.text?.toString(),
-            node.contentDescription?.toString()
-        ).joinToString(" ").lowercase()
-
-        if (HIGH_IMPACT_LABEL.containsMatchIn(label)) return true
-
+    private fun nodeActionLabel(node: AccessibilityNodeInfo): String {
+        val own = nodeOwnLabel(node)
+        if (own.isNotBlank()) return own
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
         for (index in 0 until node.childCount) {
             val child = node.getChild(index) ?: continue
-            if (containsHighImpactActionLabel(child, depth + 1)) return true
+            val childBounds = Rect()
+            child.getBoundsInScreen(childBounds)
+            val label = nodeOwnLabel(child)
+            if (label.isNotBlank() && (bounds.contains(childBounds) || Rect.intersects(bounds, childBounds))) return label
+        }
+        return "Bu kontrol"
+    }
+
+    private fun isHighImpactControl(node: AccessibilityNodeInfo): Boolean {
+        if (HIGH_IMPACT_LABEL.containsMatchIn(nodeOwnLabel(node))) return true
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            val childBounds = Rect()
+            child.getBoundsInScreen(childBounds)
+            if ((bounds.contains(childBounds) || Rect.intersects(bounds, childBounds)) &&
+                HIGH_IMPACT_LABEL.containsMatchIn(nodeOwnLabel(child))
+            ) return true
+        }
+        return false
+    }
+
+    private fun highImpactKey(packageName: String?, label: String, node: AccessibilityNodeInfo): String {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        return (packageName.orEmpty() + "|" + label.lowercase() + "|" +
+            bounds.left + ":" + bounds.top + ":" + bounds.right + ":" + bounds.bottom)
+    }
+
+    /** Returns true while confirmation is still required. Approval is one-shot and expires quickly. */
+    private fun requestHighImpactApproval(key: String, label: String): Boolean {
+        val now = System.currentTimeMillis()
+        val approvedUntil = approvedHighImpactActions.remove(key)
+        if (approvedUntil != null && approvedUntil >= now) return false
+        if (pendingHighImpactApprovals.add(key)) {
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("ZUNO · İşlem onayı")
+                .setMessage("\"" + label.take(100) + "\" işlemi yüksek etkili olabilir. Bu işlemi bir kez gerçekleştirmeye izin veriyor musun?")
+                .setNegativeButton("İptal") { _, _ -> pendingHighImpactApprovals.remove(key) }
+                .setPositiveButton("Bir kez izin ver") { _, _ ->
+                    pendingHighImpactApprovals.remove(key)
+                    approvedHighImpactActions[key] = System.currentTimeMillis() + 15_000L
+                    BridgeUiState.update("Tek seferlik işlem onayı verildi · işlemi yeniden dene")
+                }
+                .setOnCancelListener { pendingHighImpactApprovals.remove(key) }
+                .create()
+            dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+            dialog.show()
+        }
+        return true
+    }
+
+    private fun hasHighImpactLabelInAncestors(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node.parent
+        var depth = 0
+        while (current != null && depth <= 5) {
+            if (HIGH_IMPACT_LABEL.containsMatchIn(nodeOwnLabel(current))) return true
+            current = current.parent
+            depth += 1
         }
         return false
     }
@@ -550,6 +676,14 @@ class ZunoAccessibilityService : AccessibilityService() {
         val endY = (bounds.top + normalized[3] * (bounds.height() - 1)).toFloat()
         val duration = args.optLong("duration_ms", 350L).coerceIn(100L, 2000L)
 
+        val targetAtEnd = findClickableNodeAt(root, endX.toInt(), endY.toInt(), 0)
+        if (targetAtEnd != null && (isHighImpactControl(targetAtEnd) || hasHighImpactLabelInAncestors(targetAtEnd))) {
+            val label = nodeActionLabel(targetAtEnd)
+            val key = highImpactKey(root.packageName?.toString(), label, targetAtEnd)
+            if (requestHighImpactApproval(key, label)) {
+                return failure("USER_CONFIRMATION_REQUIRED: approve this one swipe action on the phone, then retry.")
+            }
+        }
         val path = Path().apply {
             moveTo(startX, startY)
             lineTo(endX, endY)
@@ -557,7 +691,9 @@ class ZunoAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
             .build()
-        return success(JSONObject().put("accepted", dispatchGesture(gesture, null, null)))
+        val accepted = dispatchGesture(gesture, null, null)
+        if (!accepted) return failure("GESTURE_NOT_ACCEPTED: Android rejected the swipe.")
+        return success(JSONObject().put("accepted", true).put("performed", false).put("verification_required", true))
     }
 
     private fun typeText(text: String): JSONObject {
@@ -571,16 +707,20 @@ class ZunoAccessibilityService : AccessibilityService() {
         val bundle = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        return success(JSONObject().put(
-            "performed",
-            focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
-        ))
+        val performed = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
+        if (!performed) return failure("ACTION_NOT_PERFORMED: Android rejected the text input.")
+        return success(JSONObject().put("performed", true))
     }
 
     private fun openApp(packageName: String): JSONObject {
         if (!PACKAGE_NAME.matches(packageName)) return failure("INVALID_PACKAGE_NAME")
+        try {
+            packageManager.getApplicationInfo(packageName, 0)
+        } catch (_: Exception) {
+            return failure("APP_NOT_INSTALLED: no installed application matches this exact package name.")
+        }
         val launchIntent: Intent = packageManager.getLaunchIntentForPackage(packageName)
-            ?: return failure("APP_NOT_FOUND_OR_NOT_VISIBLE")
+            ?: return failure("APP_HAS_NO_LAUNCHER_ACTIVITY: verify the package name and installation.")
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(launchIntent)
         return success(JSONObject().put("launched", packageName))
@@ -599,7 +739,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         private const val MAX_NODES = 300
         private const val MAX_DEPTH = 18
         private const val MAX_TEXT_LENGTH = 240
-        private const val NODE_TTL_MS = 10_000L
+        private const val NODE_TTL_MS = 3_000L
         private val HIGH_IMPACT_LABEL = Regex(
             "\\b(send|publish|purchase|buy|pay|payment|transfer|delete|remove|erase|wipe|factory reset|reset device|submit|place order|cancel subscription|log out|sign out|revoke access|disable account|gönder|göndər|paylaş|paylas|satın al|satın al|öde|ödə|ödeme|ödəniş|köçür|sil|kaldır|qaldır|temizle|təmizlə|sıfırla|sifirla|sıfırla|fabrika ayarları|zavod ayarları|yayınla|dərc et|sifariş et|sipariş ver|aboneliği iptal et|abunəliyi ləğv et|çıkış yap|çıxış|erişimi iptal et|girişi ləğv et|hesabı devre dışı bırak|hesabı bağla|отправить|опубликовать|купить|оплатить|перевод|удалить|стереть|сброс|заводские настройки|отменить подписку|выйти|отключить аккаунт)\\b",
             RegexOption.IGNORE_CASE

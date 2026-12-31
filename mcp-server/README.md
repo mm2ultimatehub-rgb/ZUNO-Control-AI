@@ -34,7 +34,7 @@ $env:MCP_CLAUDE_TOKEN = "a-different-random-claude-secret-at-least-32-chars"
 $env:MCP_HTTP_HOST = "0.0.0.0"
 $env:MCP_HTTP_PORT = "8788"
 $env:MCP_ALLOWED_ORIGINS = "https://claude.ai,https://chatgpt.com"
-$env:ZUNO_ALLOWED_PACKAGES = "com.android.settings,com.google.android.apps.maps"
+$env:ZUNO_ALLOWED_PACKAGES = "com.android.settings,com.frontrow.vlog,com.pinterest,com.zhiliaoapp.musically,com.ss.android.ugc.trill"
 
 npm run dev:http
 ```
@@ -107,6 +107,6 @@ Never select "No authentication" to bypass authorization for a device-control se
 - `MCP_HTTP_HOST`: defaults to `0.0.0.0`.
 - `MCP_HTTP_PORT`: local fallback port; defaults to `8788`.
 - `MCP_ALLOWED_ORIGINS`: exact comma-separated Origin allowlist for browser clients.
-- `ZUNO_ALLOWED_PACKAGES`: comma-separated allowlist for `open_app`.
+- `ZUNO_ALLOWED_PACKAGES`: comma-separated allowlist for `open_app`. The default deployment allowlist includes VN (`com.frontrow.vlog`), Pinterest (`com.pinterest`), and TikTok package variants (`com.zhiliaoapp.musically`, `com.ss.android.ugc.trill`). The Android app also checks that the exact package is installed and has a launcher activity before opening it.
 
 Never commit tokens. Rotate a key immediately if it is exposed. Screen capture requires the device owner to start Android MediaProjection and approve the system prompt; microphone use is tap-to-talk only.

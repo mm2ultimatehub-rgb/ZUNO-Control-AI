@@ -2,7 +2,7 @@
 
 Native Android screen-control companion with a floating, tap-to-talk ZUNO bot and an MCP host for trusted AI clients.
 
-Current development version: **0.5.5**.
+Current development version: **0.5.6**.
 
 ## Current architecture
 
@@ -17,7 +17,7 @@ Current development version: **0.5.5**.
 
 The Android app includes an animated floating ZUNO bot with a breathing glow, orbiting accent, expressive listening/thinking states, and a rounded animated control panel; tap-to-talk Turkish voice recognition; user-approved screen capture (targeting a 350 ms capture interval); accessibility UI-tree reading; and guarded touch actions. The MCP host adds `device_status`, `screen_read`, and `screen_watch` for connection checks and short, ordered screen-observation bursts. Event-driven `get_recent_screen_activity` and `wait_for_screen_change` tools report navigation, scrolling, and window changes so an AI client can react before requesting the next screenshot. These events contain app package names, event types, and timestamps only; visible text and editable field contents are not sent.
 
-The owner must enable Android Accessibility and approve each screen-capture session. `screen_watch` returns 2–4 timestamped screenshots rather than a continuous video stream. Microphone listening starts only after the owner taps the bot microphone. The current high-impact control guard is incomplete and does not replace owner confirmation.
+The owner must enable Android Accessibility and approve each screen-capture session. `screen_watch` returns 2–4 timestamped screenshots rather than a continuous video stream. Microphone listening starts only after the owner taps the bot microphone. Normal navigation and search are not blocked by unrelated controls in the same screen container. High-impact controls request a one-shot confirmation on the phone; approval expires after 15 seconds and applies only to the same control. Actions reported with `performed: false` are never treated as success, and completed actions return a fresh post-action UI tree for verification.
 
 ## Build and run
 
