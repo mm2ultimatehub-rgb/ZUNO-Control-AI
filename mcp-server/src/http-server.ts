@@ -32,6 +32,9 @@ const allowedOrigins = new Set(
 if (httpToken.length < 32) {
   throw new Error("MCP_HTTP_TOKEN must contain at least 32 characters.");
 }
+if (httpToken === deviceToken) {
+  throw new Error("MCP_HTTP_TOKEN must be different from MCP_BRIDGE_TOKEN.");
+}
 if (!Number.isInteger(httpPort) || httpPort < 1024 || httpPort > 65535) {
   throw new Error("MCP_HTTP_PORT must be an integer from 1024 to 65535.");
 }
