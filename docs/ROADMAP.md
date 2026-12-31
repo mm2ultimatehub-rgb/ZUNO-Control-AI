@@ -8,10 +8,11 @@
 - [x] Accessibility tree, click, swipe, text, Back, and allowlisted app launch
 - [x] Password and editable-node value omission
 - [ ] Local build and device smoke test
+- [ ] Verify screenshot capture on Android 14+ and Android 15+ devices
 
 ## 0.3 — Consent and privacy
-- [ ] MediaProjection foreground service with Android's explicit capture consent
-- [ ] Screenshot frame transport with size limits and frame lifecycle cleanup
+- [x] MediaProjection foreground service with Android's explicit capture consent
+- [x] Screenshot frame transport with size limits and frame lifecycle cleanup
 - [ ] Stronger redaction for sensitive screens and protected windows
 - [ ] Per-action confirmation for destructive and high-impact interactions
 - [ ] Token rotation, pairing screen, and encrypted local storage
