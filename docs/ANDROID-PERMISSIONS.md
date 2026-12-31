@@ -19,7 +19,7 @@ ZUNO uses the smallest practical permission set. It does not need access to cont
 2. In **1 · Cihaz erişimi**, tap **Android ayarları**.
 3. Find ZUNO Control AI in the Accessibility list and enable it. Read the system warning, then confirm only if you trust the app and the paired host.
 4. **Only if Android blocks the switch with “Restricted setting”:** open ZUNO's App info, open the three-dot menu, and choose **Allow restricted settings**. Then return to Accessibility and enable ZUNO. Android 13+ may apply this protection to apps installed from an APK outside a trusted app store. Do not enable restricted settings for an app whose source you do not trust.
-5. Return to ZUNO. The app refreshes the accessibility status when it resumes.
+5. Return to ZUNO. The app refreshes the accessibility status when it resumes. Notification permission is optional and does not block screen sharing.
 6. When you need visual screenshot understanding, tap **Ekran paylaşımını başlat**.
 7. Android opens its system screen-sharing consent UI. Review the selected screen/window and approve it.
 8. Keep the visible ZUNO screen-sharing notification active. Use its **Paylaşımı durdur** action or return to ZUNO and tap **Ekran paylaşımını durdur** to end capture.
