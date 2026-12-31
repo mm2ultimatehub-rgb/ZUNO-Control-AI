@@ -1,6 +1,6 @@
 # ZUNO Control AI
 
-Native Android control for phones and tablets, with an MCP bridge for AI clients.
+Native Android control for phones and tablets, with an MCP bridge for AI clients. Current app version: **0.3.0** (development).
 
 ## What is built
 
