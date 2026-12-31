@@ -58,6 +58,9 @@ class ZunoAccessibilityService : AccessibilityService() {
     private val approvedHighImpactActions = mutableMapOf<String, Long>()
     private var lastSnapshotPackage: String? = null
     private var lastSnapshotAt: Long = 0L
+    private var lastScreenReadPackage: String? = null
+    private var lastScreenReadAt: Long = 0L
+    private var lastScreenReadActivityAt: Long = 0L
     private var lastScreenActivityAt: Long = 0L
     private var lastScreenActivitySignature: String? = null
     private var lastScreenActivitySignatureAt: Long = 0L
@@ -314,14 +317,16 @@ class ZunoAccessibilityService : AccessibilityService() {
 
     private fun readScreenImage(): JSONObject {
         var frame = ScreenCaptureService.latestFrame()
-        repeat(3) {
+        for (attempt in 0 until 3) {
             val age = frame?.let { System.currentTimeMillis() - it.second } ?: Long.MAX_VALUE
-            if (frame != null && age in 0..2_500L) return@repeat
-            try { Thread.sleep(100L) } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return failure("SCREEN_READ_INTERRUPTED")
+            if (frame != null && age in 0..2_500L) break
+            if (attempt < 2) {
+                try { Thread.sleep(100L) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return failure("SCREEN_READ_INTERRUPTED")
+                }
+                frame = ScreenCaptureService.latestFrame()
             }
-            frame = ScreenCaptureService.latestFrame()
         }
         val current = frame ?: return failure(
             "SCREEN_CAPTURE_NOT_ACTIVE: start Android screen sharing and approve the system prompt first."
@@ -331,6 +336,9 @@ class ZunoAccessibilityService : AccessibilityService() {
             return failure("SCREEN_FRAME_STALE: no fresh frame arrived after three short retries.")
         }
         val activePackage = rootInActiveWindow?.packageName?.toString()
+        lastScreenReadPackage = activePackage
+        lastScreenReadAt = current.second
+        lastScreenReadActivityAt = lastScreenActivityAt
         return success(
             JSONObject()
                 .put("mimeType", "image/jpeg")
@@ -417,8 +425,15 @@ class ZunoAccessibilityService : AccessibilityService() {
 
 
     private fun tapAt(args: JSONObject): JSONObject {
-        if (ScreenCaptureService.latestFrame() == null) {
-            return failure("FRESH_SCREEN_CAPTURE_REQUIRED: call screen_read after the user starts screen sharing before using visual coordinates.")
+        val approvedFrame = ScreenCaptureService.latestFrame()
+            ?: return failure("FRESH_SCREEN_CAPTURE_REQUIRED: call screen_read after the user starts screen sharing before using visual coordinates.")
+        val frameAge = System.currentTimeMillis() - approvedFrame.second
+        if (frameAge !in 0..2_500L || approvedFrame.second != lastScreenReadAt) {
+            return failure("SCREEN_FRAME_STALE: call screen_read again immediately before tap_at.")
+        }
+        val currentPackage = rootInActiveWindow?.packageName?.toString()
+        if (currentPackage.isNullOrBlank() || currentPackage != lastScreenReadPackage || lastScreenActivityAt > lastScreenReadActivityAt) {
+            return failure("SCREEN_STATE_CHANGED: refresh screen_read and get_ui_tree before tapping.")
         }
 
         val normalizedX = args.optDouble("x", Double.NaN)
