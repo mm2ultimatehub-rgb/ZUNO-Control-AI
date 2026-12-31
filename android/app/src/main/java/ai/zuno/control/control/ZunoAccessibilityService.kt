@@ -335,6 +335,9 @@ class ZunoAccessibilityService : AccessibilityService() {
         if (ageMs !in 0..2_500L) {
             return failure("SCREEN_FRAME_STALE: no fresh frame arrived after three short retries.")
         }
+        if (lastScreenActivityAt > current.second) {
+            return failure("SCREEN_STATE_CHANGED: the UI changed after this frame; wait for stability and read again.")
+        }
         val activePackage = rootInActiveWindow?.packageName?.toString()
         lastScreenReadPackage = activePackage
         lastScreenReadAt = current.second
@@ -684,6 +687,14 @@ class ZunoAccessibilityService : AccessibilityService() {
         val endY = (bounds.top + normalized[3] * (bounds.height() - 1)).toFloat()
         val duration = args.optLong("duration_ms", 350L).coerceIn(100L, 2000L)
 
+        val targetAtEnd = findClickableNodeAt(root, endX.toInt(), endY.toInt(), 0)
+        if (targetAtEnd != null && (isHighImpactControl(targetAtEnd) || hasHighImpactLabelInAncestors(targetAtEnd))) {
+            val label = nodeActionLabel(targetAtEnd)
+            val key = highImpactKey(root.packageName?.toString(), label, targetAtEnd)
+            if (requestHighImpactApproval(key, label)) {
+                return failure("USER_CONFIRMATION_REQUIRED: approve this one swipe action on the phone, then retry.")
+            }
+        }
         val path = Path().apply {
             moveTo(startX, startY)
             lineTo(endX, endY)
