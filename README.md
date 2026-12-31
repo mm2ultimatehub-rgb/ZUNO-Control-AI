@@ -33,7 +33,7 @@ The accessibility tree is not a screenshot. It cannot reliably read canvas/video
 
 Open the android/ directory in Android Studio with JDK 17 and Android SDK 35. The Android workflow also assembles the debug APK on GitHub Actions.
 
-For Android permissions, read docs/ANDROID-PERMISSIONS.md. For local MCP setup, remote HTTP setup, and device pairing, read mcp-server/README.md.
+For Android permissions, read docs/ANDROID-PERMISSIONS.md. For Claude Desktop, ChatGPT, and remote MCP setup, read docs/CLIENT-CONNECTIONS.md.
 
 ## Safety
 
