@@ -30,15 +30,37 @@ class ZunoAccessibilityService : AccessibilityService() {
             .build()
     }
     @Volatile private var deviceSocket: WebSocket? = null
+    @Volatile private var connectionGeneration = 0
+    @Volatile private var reconnectUrl: String? = null
+    @Volatile private var reconnectToken: String? = null
+    @Volatile private var reconnectAttempts = 0
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val reconnectRunnable = Runnable {
+        val url = reconnectUrl
+        val token = reconnectToken
+        if (url != null && token != null) openDeviceSocket(url, token, connectionGeneration)
+    }
+    private val heartbeatRunnable = object : Runnable {
+        override fun run() {
+            val socket = deviceSocket ?: return
+            val heartbeat = JSONObject()
+                .put("type", "heartbeat")
+                .put("sent_at", System.currentTimeMillis())
+            if (socket === deviceSocket && socket.send(heartbeat.toString())) {
+                mainHandler.postDelayed(this, HEARTBEAT_INTERVAL_MS)
+            }
+        }
+    }
     private val nodeCache = mutableMapOf<String, AccessibilityNodeInfo>()
     private var lastSnapshotPackage: String? = null
     private var lastSnapshotAt: Long = 0L
+    private var floatingBot: FloatingBotController? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeInstance = this
         BridgeUiState.update("Erişilebilirlik hazır · MCP bekleniyor")
+        if (floatingBot == null) floatingBot = FloatingBotController(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -55,13 +77,28 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        floatingBot?.destroy()
+        floatingBot = null
         disconnect()
         if (activeInstance === this) activeInstance = null
         super.onDestroy()
     }
 
     fun connect(url: String, token: String) {
-        disconnect(stopScreenShare = false)
+        connectionGeneration += 1
+        val generation = connectionGeneration
+        reconnectUrl = url
+        reconnectToken = token
+        reconnectAttempts = 0
+        mainHandler.removeCallbacks(reconnectRunnable)
+        stopHeartbeat()
+        deviceSocket?.close(1000, "Reconnecting")
+        deviceSocket = null
+        openDeviceSocket(url, token, generation)
+    }
+
+    private fun openDeviceSocket(url: String, token: String, generation: Int) {
+        if (generation != connectionGeneration) return
         try {
             val request = Request.Builder()
                 .url(url)
@@ -69,42 +106,96 @@ class ZunoAccessibilityService : AccessibilityService() {
                 .build()
 
             BridgeUiState.update("MCP sunucusuna bağlanıyor…")
-            deviceSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                deviceSocket = webSocket
-                BridgeUiState.update("MCP sunucusuna bağlı")
-            }
+            val socket = httpClient.newWebSocket(request, object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (generation != connectionGeneration) {
+                        webSocket.close(1000, "Connection no longer requested")
+                        return
+                    }
+                    deviceSocket = webSocket
+                    reconnectAttempts = 0
+                    BridgeUiState.update("MCP sunucusuna bağlı")
+                    startHeartbeat(webSocket)
+                }
 
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                handleSocketMessage(webSocket, text)
-            }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (generation == connectionGeneration) handleSocketMessage(webSocket, text)
+                }
 
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                BridgeUiState.update("Bağlantı kapatılıyor")
-            }
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    if (generation == connectionGeneration && deviceSocket === webSocket) {
+                        BridgeUiState.update("Bağlantı kapatılıyor")
+                    }
+                }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (deviceSocket === webSocket) deviceSocket = null
-                BridgeUiState.update("Bağlantı kesildi")
-            }
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    if (generation == connectionGeneration && deviceSocket === webSocket) {
+                        deviceSocket = null
+                        stopHeartbeat()
+                        scheduleReconnect(generation)
+                    }
+                }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (deviceSocket === webSocket) deviceSocket = null
-                BridgeUiState.update("Bağlantı hatası: " + (t.message ?: "bilinmiyor"))
-            }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    if (generation == connectionGeneration) {
+                        if (deviceSocket === webSocket) deviceSocket = null
+                        stopHeartbeat()
+                        scheduleReconnect(generation)
+                    }
+                }
             })
+            if (generation == connectionGeneration) {
+                deviceSocket = socket
+            } else {
+                socket.cancel()
+            }
         } catch (error: Exception) {
-            BridgeUiState.update("Bağlantı hatası: " + (error.message ?: "geçersiz adres"))
+            if (generation == connectionGeneration) {
+                BridgeUiState.update("Bağlantı hatası: " + (error.message ?: "geçersiz adres"))
+                scheduleReconnect(generation)
+            }
         }
     }
 
+    private fun scheduleReconnect(generation: Int) {
+        if (generation != connectionGeneration || reconnectUrl.isNullOrBlank() || reconnectToken.isNullOrBlank()) return
+        val exponent = reconnectAttempts.coerceAtMost(5)
+        val delayMs = (2_000L shl exponent).coerceAtMost(60_000L)
+        reconnectAttempts = (reconnectAttempts + 1).coerceAtMost(6)
+        mainHandler.removeCallbacks(reconnectRunnable)
+        BridgeUiState.update("Bağlantı koptu · ${delayMs / 1000} sn sonra yeniden denenecek")
+        mainHandler.postDelayed(reconnectRunnable, delayMs)
+    }
+
     fun disconnect(stopScreenShare: Boolean = true) {
+        connectionGeneration += 1
+        reconnectUrl = null
+        reconnectToken = null
+        reconnectAttempts = 0
+        mainHandler.removeCallbacks(reconnectRunnable)
+        stopHeartbeat()
         deviceSocket?.close(1000, "User disconnected")
         deviceSocket = null
         if (stopScreenShare) {
             stopService(Intent(this, ScreenCaptureService::class.java))
         }
         BridgeUiState.update("Bağlantı kurulmadı")
+    }
+
+    private fun startHeartbeat(socket: WebSocket) {
+        stopHeartbeat()
+        if (socket !== deviceSocket) return
+        socket.send(
+            JSONObject()
+                .put("type", "heartbeat")
+                .put("sent_at", System.currentTimeMillis())
+                .toString()
+        )
+        mainHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
+    }
+
+    private fun stopHeartbeat() {
+        mainHandler.removeCallbacks(heartbeatRunnable)
     }
 
     private fun handleSocketMessage(socket: WebSocket, raw: String) {
@@ -454,6 +545,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         .put("error", error)
 
     companion object {
+        private const val HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000L
         private const val MAX_NODES = 300
         private const val MAX_DEPTH = 18
         private const val MAX_TEXT_LENGTH = 240
@@ -476,6 +568,20 @@ class ZunoAccessibilityService : AccessibilityService() {
 
         fun disconnectFromActivity() {
             activeInstance?.disconnect()
+        }
+
+        fun sendVoiceCommand(transcript: String): Boolean {
+            val safeText = transcript.trim().take(500)
+            if (safeText.isBlank()) return false
+            val socket = activeInstance?.deviceSocket ?: return false
+            if (socket.send(
+                JSONObject()
+                    .put("type", "voice_command")
+                    .put("text", safeText)
+                    .put("captured_at", System.currentTimeMillis())
+                    .toString()
+            )) return true
+            return false
         }
     }
 }

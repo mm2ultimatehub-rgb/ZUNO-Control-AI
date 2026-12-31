@@ -1,76 +1,70 @@
-# Connecting AI clients
+# AI client connections
 
-ZUNO exposes the same Android device bridge through two MCP transports:
+ZUNO has two independent connections that use the same public host:
 
-- **Local stdio** — best for desktop MCP clients running on the same computer as the MCP host.
-- **Remote Streamable HTTP** — for clients that can reach a public HTTPS endpoint and support the configured authentication method.
+- Android device: authenticated WebSocket at `/device`.
+- AI client: authenticated MCP Streamable HTTP at `/mcp`.
 
-The Android phone/tablet always connects outbound to the host computer on the private network.
+The URL paths are not interchangeable, and the two secrets must never be reused.
 
-## Claude Desktop with local stdio
+## Claude remote connector (recommended)
 
-1. Install Node.js 20 or newer on the computer.
-2. Build the MCP host:
+Claude custom remote MCP connectors are available on Claude Free, Pro, Max, Ultra, Team, and Enterprise, subject to workspace permissions. The server must be reachable from Anthropic's cloud through HTTPS port 443.
 
-   ```bash
-   cd mcp-server
-   npm install
-   npm run build
-   ```
+1. Deploy the MCP host and copy its public URL, for example `https://<service>.onrender.com/mcp`.
+2. In Claude, open Settings → Connectors → Add custom connector.
+3. Enter the MCP URL.
+4. Choose API key authentication and send it as `Authorization: Bearer`.
+5. Paste the server's `MCP_CLAUDE_TOKEN`.
+6. Open a chat and enable the ZUNO connector.
 
-3. Generate a long random token (at least 32 characters). Keep it private.
-4. Add an MCP server entry to Claude Desktop's MCP configuration. Replace the absolute path and token.
+The Claude remote connector uses an internet-reachable server, including when configured in Claude Desktop. This is different from Claude Desktop's local stdio configuration. The local stdio transport remains available for developers who want the MCP process to run on the same computer.
 
-   ```json
-   {
-     "mcpServers": {
-       "zuno-control-ai": {
-         "command": "node",
-         "args": ["/absolute/path/to/ZUNO-Control-AI/mcp-server/dist/index.js"],
-         "env": {
-           "MCP_BRIDGE_TOKEN": "REPLACE_WITH_PRIVATE_RANDOM_TOKEN",
-           "MCP_BRIDGE_HOST": "0.0.0.0",
-           "MCP_BRIDGE_PORT": "8787",
-           "ZUNO_ALLOWED_PACKAGES": "com.android.settings,com.google.android.apps.maps"
-         }
-       }
-     }
-   }
-   ```
+## ChatGPT custom MCP connection
 
-5. Restart Claude Desktop and confirm the ZUNO tools appear.
-6. Start ZUNO on Android, enable Accessibility, and connect to the host computer's private LAN address:
+ChatGPT custom MCP app connections are currently available on eligible Business and Enterprise/Edu web workspaces. Account policies, workspace permissions, and administrator controls apply.
 
-   `ws://HOST_LAN_IP:8787/device`
+The current ZUNO HTTP host authenticates Claude with a static Bearer/API key. A protected ChatGPT MCP integration needs a supported OAuth authorization flow; this repository does not yet issue OAuth authorization codes, access tokens, refresh tokens, or discovery metadata. Therefore ChatGPT is shown as a separate, not-yet-enabled connection path in the Android app. Do not publish the device-control tools without authentication.
 
-   Enter the same token configured in Claude Desktop.
+A personal ChatGPT account that does not expose the custom MCP app/Plugins workflow cannot add this server from the ChatGPT mobile app.
 
-7. Approve Android's system screen-sharing prompt before asking Claude to inspect screenshots. The get_ui_tree tool works without screenshot consent.
+## Local Claude Desktop stdio (advanced)
 
-## Remote Streamable HTTP
+For a local developer setup, build the MCP server:
 
-1. Run `npm run dev:http` with separate values for MCP_BRIDGE_TOKEN and MCP_HTTP_TOKEN.
-2. Keep the HTTP process bound to 127.0.0.1 and place an HTTPS reverse proxy in front of it.
-3. Keep port 8787 private. Only the HTTPS /mcp endpoint should be reachable by the remote client.
-4. Configure MCP_ALLOWED_ORIGINS for the exact Origin values sent by your client.
-5. Enter the public HTTPS MCP endpoint and configure Bearer/API-key authentication only when the client explicitly supports this mode.
+```bash
+cd mcp-server
+npm install
+npm run build
+```
 
-The current HTTP endpoint uses a static bearer token. It does not implement OAuth authorization-code flow, refresh tokens, or per-user accounts. It is not suitable for clients that require OAuth-issued access tokens only.
+Add a server entry to Claude Desktop's MCP configuration, replacing the absolute path and token:
 
-## ChatGPT
+```json
+{
+  "mcpServers": {
+    "zuno-control-ai": {
+      "command": "node",
+      "args": ["/absolute/path/to/ZUNO-Control-AI/mcp-server/dist/index.js"],
+      "env": {
+        "MCP_BRIDGE_TOKEN": "YOUR_DEVICE_TOKEN",
+        "MCP_BRIDGE_HOST": "0.0.0.0",
+        "MCP_BRIDGE_PORT": "8787",
+        "ZUNO_ALLOWED_PACKAGES": "com.android.settings"
+      }
+    }
+  }
+}
+```
 
-Custom MCP server connections are configured through ChatGPT on the web, not from the ChatGPT mobile app. Availability and the ability to create a custom connection depend on the current ChatGPT plan and workspace permissions. Use the public HTTPS endpoint; a private LAN address is not reachable by ChatGPT. If the connection setup offers API-key/Bearer authentication, the MCP_HTTP_TOKEN can be used. If it requires OAuth, the current ZUNO host does not yet provide the required OAuth authorization server.
+Then connect the Android app to `ws://HOST_LAN_IP:8787/device` with the same `MCP_BRIDGE_TOKEN`. This local option does not need a public HTTPS endpoint.
 
-For a privately hosted MCP server, ChatGPT documents a Secure MCP Tunnel option. This repository does not yet automate that tunnel setup.
+## Tool behavior and owner control
 
-## Claude API
-
-Anthropic's remote MCP connector accepts HTTPS MCP servers using Streamable HTTP or SSE and documents OAuth bearer-token authentication. The API caller must handle the OAuth flow and supply an access token. ZUNO's current static MCP_HTTP_TOKEN is not an OAuth-issued user access token; use it only where the selected Claude client surface explicitly supports static Bearer/API-key credentials.
-
-## Tool behavior
-
-- `screen_read` returns an image only while Android screen sharing is active and approved.
-- `get_ui_tree` returns accessible controls and text; password and editable-node values are omitted.
-- `tap` uses a recent accessibility node ID. Stale IDs are rejected.
-- Obvious high-impact button labels are blocked from remote taps. The filter is incomplete; the device owner must perform high-impact actions directly.
-- `open_app` is restricted by ZUNO_ALLOWED_PACKAGES.
+- `screen_read` requires the owner to start Android screen sharing and approve the Android system prompt.
+- `get_ui_tree` omits password and editable-field contents.
+- `tap` rejects stale node IDs and obvious high-impact controls.
+- `tap_at` requires a fresh screenshot and checks obvious high-impact labels.
+- `open_app` is restricted by `ZUNO_ALLOWED_PACKAGES`.
+- `get_latest_voice_command` returns only a fresh phrase explicitly spoken after the owner taps the ZUNO bot microphone. Each phrase is returned once and expires after 60 seconds.
+- The current high-impact label guard is incomplete. It is not a replacement for owner confirmation.

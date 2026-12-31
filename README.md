@@ -1,42 +1,26 @@
 # ZUNO Control AI
 
-Native Android control for phones and tablets, with an MCP bridge for AI clients. Current app version: **0.3.0** (development).
+Native Android screen-control companion with a floating, tap-to-talk ZUNO bot and an MCP host for trusted AI clients.
 
-## What is built
+Current development version: **0.5.0**.
 
-- Android Kotlin + Jetpack Compose app with a responsive phone/tablet setup screen.
-- User-controlled Accessibility permission flow.
-- Android-initiated, authenticated WebSocket connection to the host computer.
-- Node.js/TypeScript MCP server over stdio and authenticated Streamable HTTP.
-- MCP tools for screenshot reading (with Android consent), accessibility tree reading, visible-node taps, screenshot-guided coordinate taps, normalized swipes, ordinary text entry, Back navigation, short waits, and allowlisted app launching.
-- Skill files for safe inspection, task planning, touch control, tablet layouts, and recovery.
-- GitHub Actions checks for the Android debug build and MCP TypeScript compile.
+## Current architecture
 
-## Current development status
+- Android app pairs to the host using an authenticated WebSocket at `/device`.
+- The same host exposes MCP Streamable HTTP at `/mcp` for remote AI clients.
+- Both transports share one public listener, so hosted deployments need only one HTTPS/WSS port.
+- Separate random keys protect the Android device and remote MCP clients.
+- Claude supports a remote custom connector using an API key sent as `Authorization: Bearer`.
+- ChatGPT connection setup is documented separately; OAuth and eligible ChatGPT workspace access are required before it can be marked as supported.
 
-Implemented: consent-based Android MediaProjection capture and MCP image results; Accessibility tree inspection; taps, swipe, ordinary text entry, Back, and allowlisted app launch; authenticated device WebSocket; stdio and bearer-authenticated Streamable HTTP MCP transports; permission onboarding and security skills.
+## Android app
 
-Still in progress: device-level approval UI, more complete semantic privacy filtering, encrypted token storage, multi-device pairing, ChatGPT/Claude account-specific connection verification, Android device testing, and signed release APK delivery. A label-based guard blocks obvious high-impact buttons from node and coordinate taps, including labels beneath the chosen point. It is not a complete confirmation system; screen-rendered labels that are not exposed to Accessibility still require the AI to stop and ask the device owner.
+The Android app includes an accessible floating ZUNO bot, tap-to-talk Turkish voice recognition, user-approved screen capture, accessibility UI-tree reading, and guarded touch actions.
 
-This is an early development build, not a finished unattended-control product.
+The owner must enable Android Accessibility and approve each screen-capture session. Microphone listening starts only after the owner taps the bot microphone. The current high-impact control guard is incomplete and does not replace owner confirmation.
 
-The accessibility tree is not a screenshot. It cannot reliably read canvas/video content or custom views that do not expose accessibility nodes. Visual capture requires the user to start screen sharing and approve Android's system prompt. The Accessibility tree alone is not a screenshot.
+## Build and run
 
-## Repository layout
+See [MCP host setup](mcp-server/README.md) and [AI client connections](docs/CLIENT-CONNECTIONS.md).
 
-- android/ — native Android app.
-- mcp-server/ — Node.js MCP host and authenticated device WebSocket bridge.
-- skills/ — AI client operating instructions.
-- docs/ — architecture, security, and roadmap.
-
-## Build
-
-Open the android/ directory in Android Studio with JDK 17 and Android SDK 35. The Android workflow also assembles the debug APK on GitHub Actions.
-
-For Android permissions, read docs/ANDROID-PERMISSIONS.md. For Claude Desktop, ChatGPT, and remote MCP setup, read docs/CLIENT-CONNECTIONS.md.
-
-## Safety
-
-Enable Accessibility only on a device you own or administer. Use a long random token and a trusted private network. Plain ws:// does not encrypt traffic; for remote access use VPN or wss:// behind a TLS proxy. Restrict ZUNO_ALLOWED_PACKAGES. Never send passwords or one-time codes. Require direct owner confirmation before purchases, transfers, deletion, messages, publishing, or account-security changes.
-
-See docs/SECURITY.md and docs/ARCHITECTURE.md.
+For Android, open `android/` in Android Studio or run the repository's GitHub Actions build workflow.
