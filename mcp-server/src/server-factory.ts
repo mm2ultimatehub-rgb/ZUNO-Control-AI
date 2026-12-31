@@ -6,7 +6,7 @@ export function createZunoMcpServer(
   bridge: DeviceBridge,
   allowedPackages: Set<string>
 ): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.3.0" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.4.0" });
 
   function registerTool(
     name: string,
@@ -87,11 +87,11 @@ export function createZunoMcpServer(
   registerTool("press_back", "Invoke Android Back in the active app.", {});
   server.tool(
     "get_latest_voice_command",
-    "Read the latest phrase the device owner explicitly spoke after tapping the ZUNO bot microphone. This tool does not activate the microphone; it only returns the latest user-initiated transcript for the AI client to interpret. Ask before high-impact actions.",
+    "Read the next fresh phrase the device owner explicitly spoke after tapping the ZUNO bot microphone. Each spoken phrase is returned once, expires after 60 seconds, and is removed from the queue after reading. This tool never activates the microphone. Ask before high-impact actions.",
     {},
     async () => {
-      const command = bridge.getLatestVoiceCommand();
-      return { content: [{ type: "text", text: command ? JSON.stringify(command) : "No voice command has been received in this device session." }] };
+      const command = bridge.consumeNextVoiceCommand();
+      return { content: [{ type: "text", text: command ? JSON.stringify(command) : "No fresh voice command is waiting. Ask the device owner to tap the ZUNO microphone and speak." }] };
     }
   );
   registerTool(
