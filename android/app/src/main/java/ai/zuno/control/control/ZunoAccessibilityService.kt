@@ -31,9 +31,9 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
     @Volatile private var deviceSocket: WebSocket? = null
     @Volatile private var connectionGeneration = 0
-    private var reconnectUrl: String? = null
-    private var reconnectToken: String? = null
-    private var reconnectAttempts = 0
+    @Volatile private var reconnectUrl: String? = null
+    @Volatile private var reconnectToken: String? = null
+    @Volatile private var reconnectAttempts = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private val reconnectRunnable = Runnable {
         val url = reconnectUrl
