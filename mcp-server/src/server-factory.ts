@@ -6,7 +6,7 @@ export function createZunoMcpServer(
   bridge: DeviceBridge,
   allowedPackages: Set<string>
 ): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.4.0" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.5.0" });
 
   function registerTool(
     name: string,
