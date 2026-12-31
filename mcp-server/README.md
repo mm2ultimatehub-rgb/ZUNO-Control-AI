@@ -9,9 +9,17 @@ The host exposes both transports through **one listener**:
 - Android app → WebSocket `/device`, authenticated with `MCP_BRIDGE_TOKEN`.
 - Claude or another compatible remote MCP client → Streamable HTTP `/mcp`, authenticated with `MCP_CLAUDE_TOKEN` (or the legacy `MCP_HTTP_TOKEN`).
 - Health check → `/health`.
-- The Android client sends a small `heartbeat` JSON message every five minutes while paired so hosted free services receive inbound WebSocket activity.
+- The Android client sends a small `heartbeat` JSON message every 15 seconds while paired so hosted free services receive inbound WebSocket activity.
 
 The Android pairing secret and the AI-client secret must be different. Never paste the device token into Claude or ChatGPT.
+
+## Device status and screen observation
+
+- `device_status` reports whether the Android WebSocket is connected and whether its 15-second heartbeat is recent.
+- `screen_read` returns the newest available screenshot from an Android screen-sharing session approved by the device owner.
+- `screen_watch` returns a bounded burst of 2–4 unique, timestamped screenshots. It retries briefly for a new frame and reports partial results when capture pauses. It is not a continuous video stream.
+
+Start screen sharing on the Android device before calling either screenshot tool. Stop sharing when visual inspection is no longer needed.
 
 ## Local development
 
@@ -58,7 +66,7 @@ After deployment, Render assigns a public URL such as `https://<service>.onrende
 
 The service listens on Render's `PORT` and attaches the authenticated WebSocket upgrade to the same HTTP server. Do not expose a second bridge port.
 
-The Android app sends a small WebSocket heartbeat every five minutes while paired. Render counts incoming WebSocket messages as activity, so this keeps a Free service awake while the phone remains connected. If the phone disconnects or Android stops the app, a Free service can spin down after 15 minutes and take about a minute to wake. Free services can also restart, and the workspace's 750 free instance-hours are shared. For always-on use, select an always-on plan only after reviewing its price in Render.
+The Android app sends a small WebSocket heartbeat every 15 seconds while paired. Render counts incoming WebSocket messages as activity, so this keeps a Free service awake while the phone remains connected. If the phone disconnects or Android stops the app, a Free service can spin down after 15 minutes and take about a minute to wake. Free services can also restart, and the workspace's 750 free instance-hours are shared. For always-on use, select an always-on plan only after reviewing its price in Render.
 
 ## Claude
 

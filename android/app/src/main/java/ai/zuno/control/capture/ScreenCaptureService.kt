@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -174,8 +175,7 @@ class ScreenCaptureService : Service() {
     private fun processLatestImage(source: ImageReader) {
         var image: Image? = null
         var paddedBitmap: Bitmap? = null
-        var croppedBitmap: Bitmap? = null
-        var scaledBitmap: Bitmap? = null
+        var encodedBitmap: Bitmap? = null
 
         try {
             val currentImage = source.acquireLatestImage() ?: return
@@ -201,27 +201,27 @@ class ScreenCaptureService : Service() {
                 Bitmap.Config.ARGB_8888
             )
             paddedBitmap.copyPixelsFromBuffer(buffer)
-            croppedBitmap = Bitmap.createBitmap(paddedBitmap, 0, 0, width, height)
-
             val scale = min(1f, MAX_IMAGE_SIDE.toFloat() / max(width, height).toFloat())
-            scaledBitmap = if (scale < 1f) {
-                Bitmap.createScaledBitmap(
-                    croppedBitmap,
-                    (width * scale).toInt().coerceAtLeast(1),
-                    (height * scale).toInt().coerceAtLeast(1),
-                    true
-                )
-            } else {
-                croppedBitmap
-            }
+            val cropAndScale = Matrix().apply { setScale(scale, scale) }
+            // Crop row-stride padding and resize in one bitmap operation to reduce peak memory.
+            val outputBitmap = Bitmap.createBitmap(
+                paddedBitmap,
+                0,
+                0,
+                width,
+                height,
+                cropAndScale,
+                true
+            )
+            encodedBitmap = outputBitmap
 
             val output = ByteArrayOutputStream()
-            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
+            outputBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
             var bytes = output.toByteArray()
 
             if (bytes.size > MAX_FRAME_BYTES) {
                 output.reset()
-                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 45, output)
+                outputBitmap.compress(Bitmap.CompressFormat.JPEG, 45, output)
                 bytes = output.toByteArray()
             }
 
@@ -236,8 +236,7 @@ class ScreenCaptureService : Service() {
             // Keep the last successfully captured frame; do not crash the service.
         } finally {
             image?.close()
-            if (scaledBitmap !== croppedBitmap) scaledBitmap?.recycle()
-            croppedBitmap?.recycle()
+            if (encodedBitmap !== paddedBitmap) encodedBitmap?.recycle()
             paddedBitmap?.recycle()
         }
     }
@@ -352,10 +351,10 @@ class ScreenCaptureService : Service() {
         private const val ACTION_STOP = "ai.zuno.control.capture.STOP"
         private const val CHANNEL_ID = "zuno_screen_capture"
         private const val NOTIFICATION_ID = 4201
-        private const val MAX_IMAGE_SIDE = 1280
+        private const val MAX_IMAGE_SIDE = 1440
         private const val MAX_FRAME_BYTES = 1_500_000
-        private const val JPEG_QUALITY = 65
-        private const val FRAME_INTERVAL_MS = 700L
+        private const val JPEG_QUALITY = 68
+        private const val FRAME_INTERVAL_MS = 350L
         private const val MAX_FRAME_AGE_MS = 3_000L
 
         private data class CapturedFrame(val data: String, val capturedAt: Long)
