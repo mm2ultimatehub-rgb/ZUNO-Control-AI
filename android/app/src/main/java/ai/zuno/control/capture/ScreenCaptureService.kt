@@ -352,10 +352,10 @@ class ScreenCaptureService : Service() {
         private const val ACTION_STOP = "ai.zuno.control.capture.STOP"
         private const val CHANNEL_ID = "zuno_screen_capture"
         private const val NOTIFICATION_ID = 4201
-        private const val MAX_IMAGE_SIDE = 1280
+        private const val MAX_IMAGE_SIDE = 1440
         private const val MAX_FRAME_BYTES = 1_500_000
-        private const val JPEG_QUALITY = 65
-        private const val FRAME_INTERVAL_MS = 700L
+        private const val JPEG_QUALITY = 68
+        private const val FRAME_INTERVAL_MS = 350L
         private const val MAX_FRAME_AGE_MS = 3_000L
 
         private data class CapturedFrame(val data: String, val capturedAt: Long)
