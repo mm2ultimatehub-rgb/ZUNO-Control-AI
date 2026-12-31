@@ -9,6 +9,7 @@ The host exposes both transports through **one listener**:
 - Android app → WebSocket `/device`, authenticated with `MCP_BRIDGE_TOKEN`.
 - Claude or another compatible remote MCP client → Streamable HTTP `/mcp`, authenticated with `MCP_CLAUDE_TOKEN` (or the legacy `MCP_HTTP_TOKEN`).
 - Health check → `/health`.
+- The Android client sends a small `heartbeat` JSON message every five minutes while paired so hosted free services receive inbound WebSocket activity.
 
 The Android pairing secret and the AI-client secret must be different. Never paste the device token into Claude or ChatGPT.
 
@@ -57,7 +58,7 @@ After deployment, Render assigns a public URL such as `https://<service>.onrende
 
 The service listens on Render's `PORT` and attaches the authenticated WebSocket upgrade to the same HTTP server. Do not expose a second bridge port.
 
-Render's Free web services can spin down after inactivity. For a reliable always-available control connection, use an always-on service plan. Confirm the plan and cost in Render before applying the Blueprint.
+The Android app sends a small WebSocket heartbeat every five minutes while paired. Render counts incoming WebSocket messages as activity, so this keeps a Free service awake while the phone remains connected. If the phone disconnects or Android stops the app, a Free service can spin down after 15 minutes and take about a minute to wake. Free services can also restart, and the workspace's 750 free instance-hours are shared. For always-on use, select an always-on plan only after reviewing its price in Render.
 
 ## Claude
 
