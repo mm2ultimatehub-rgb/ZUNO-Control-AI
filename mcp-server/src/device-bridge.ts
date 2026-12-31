@@ -34,6 +34,7 @@ export class DeviceBridge {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({
         ok: true,
+        deviceConnected: this.isPaired(),
         ...this.getStatus(),
         product: "ZUNO Control AI"
       }));
