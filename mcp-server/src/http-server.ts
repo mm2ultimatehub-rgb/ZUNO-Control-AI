@@ -218,7 +218,8 @@ await new Promise<void>((resolve, reject) => {
   });
 });
 
-const externalUrl = process.env.RENDER_EXTERNAL_URL ?? process.env.PUBLIC_BASE_URL ?? "";
+const renderHostname = process.env.RENDER_EXTERNAL_HOSTNAME ?? "";
+const externalUrl = process.env.RENDER_EXTERNAL_URL ?? process.env.PUBLIC_BASE_URL ?? (renderHostname ? "https://" + renderHostname : "");
 if (externalUrl) {
   process.stderr.write("[ZUNO] Android device URL: " + externalUrl.replace(/^https:/, "wss:") + "/device\n");
   process.stderr.write("[ZUNO] Remote MCP URL: " + externalUrl + "/mcp\n");
