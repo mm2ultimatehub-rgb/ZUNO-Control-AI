@@ -85,6 +85,15 @@ export function createZunoMcpServer(
     { text: z.string().min(1).max(2000) }
   );
   registerTool("press_back", "Invoke Android Back in the active app.", {});
+  server.tool(
+    "get_latest_voice_command",
+    "Read the latest phrase the device owner explicitly spoke after tapping the ZUNO bot microphone. This tool does not activate the microphone; it only returns the latest user-initiated transcript for the AI client to interpret. Ask before high-impact actions.",
+    {},
+    async () => {
+      const command = bridge.getLatestVoiceCommand();
+      return { content: [{ type: "text", text: command ? JSON.stringify(command) : "No voice command has been received in this device session." }] };
+    }
+  );
   registerTool(
     "open_app",
     "Launch an installed Android app only when its package name appears in the host-side ZUNO_ALLOWED_PACKAGES allowlist.",
