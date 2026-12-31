@@ -34,7 +34,7 @@ $env:MCP_CLAUDE_TOKEN = "a-different-random-claude-secret-at-least-32-chars"
 $env:MCP_HTTP_HOST = "0.0.0.0"
 $env:MCP_HTTP_PORT = "8788"
 $env:MCP_ALLOWED_ORIGINS = "https://claude.ai,https://chatgpt.com"
-$env:ZUNO_ALLOWED_PACKAGES = "com.android.settings,com.google.android.apps.maps"
+$env:ZUNO_ALLOWED_PACKAGES = "com.android.settings,com.frontrow.vlog,com.pinterest,com.zhiliaoapp.musically,com.ss.android.ugc.trill"
 
 npm run dev:http
 ```
