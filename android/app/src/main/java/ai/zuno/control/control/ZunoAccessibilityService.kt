@@ -427,8 +427,8 @@ class ZunoAccessibilityService : AccessibilityService() {
     private fun tapAt(args: JSONObject): JSONObject {
         val approvedFrame = ScreenCaptureService.latestFrame()
             ?: return failure("FRESH_SCREEN_CAPTURE_REQUIRED: call screen_read after the user starts screen sharing before using visual coordinates.")
-        val frameAge = System.currentTimeMillis() - approvedFrame.second
-        if (frameAge !in 0..2_500L || approvedFrame.second != lastScreenReadAt) {
+        val frameAge = System.currentTimeMillis() - lastScreenReadAt
+        if (frameAge !in 0..2_500L) {
             return failure("SCREEN_FRAME_STALE: call screen_read again immediately before tap_at.")
         }
         val currentPackage = rootInActiveWindow?.packageName?.toString()
