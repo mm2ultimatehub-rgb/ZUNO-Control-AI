@@ -197,9 +197,12 @@ class FloatingBotController(private val service: AccessibilityService) {
                 botFace.mode = BotFaceView.Mode.IDLE
                 if (transcript.isNotBlank()) {
                     BridgeUiState.updateVoice(transcript)
-                    ZunoAccessibilityService.sendVoiceCommand(transcript)
+                    val delivered = ZunoAccessibilityService.sendVoiceCommand(transcript)
                     handleLocalCommand(transcript)
-                    updatePanelState("Komut: " + transcript.take(72))
+                    updatePanelState(
+                        if (delivered) "Komut gönderildi: " + transcript.take(60)
+                        else "Komut alındı · MCP bağlantısı yok: " + transcript.take(44)
+                    )
                 } else updatePanelState("Ses anlaşılamadı · tekrar dene")
                 releaseRecognizer()
             }
