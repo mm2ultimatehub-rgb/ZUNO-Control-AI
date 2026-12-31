@@ -100,8 +100,24 @@ class FloatingBotController(private val service: AccessibilityService) {
             textSize = 14f
             setPadding(0, dp(8), 0, dp(10))
         }
+        val connection = TextView(service).apply {
+            tag = "zuno_connection"
+            text = "MCP · " + BridgeUiState.status.value
+            setTextColor(0xFF84A0A0.toInt())
+            textSize = 11f
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        val capture = TextView(service).apply {
+            tag = "zuno_capture"
+            text = "Ekran · " + BridgeUiState.captureStatus.value
+            setTextColor(0xFF84A0A0.toInt())
+            textSize = 11f
+            setPadding(0, dp(2), 0, dp(8))
+        }
         panel.addView(title)
         panel.addView(state)
+        panel.addView(connection)
+        panel.addView(capture)
         panel.addView(actionButton("Mikrofona dokun · konuş", 0xFFA3F0F0.toInt()) {
             if (listening) stopListening() else startListening()
         })
@@ -147,6 +163,7 @@ class FloatingBotController(private val service: AccessibilityService) {
     private fun togglePanel() {
         if (expanded) hidePanel() else {
             val p = panelParams ?: return
+            refreshPanelInfo()
             val display = service.resources.displayMetrics
             p.x = params.x.coerceIn(dp(8), (display.widthPixels - dp(280)).coerceAtLeast(dp(8)))
             p.y = (params.y + dp(70)).coerceIn(dp(24), (display.heightPixels - dp(350)).coerceAtLeast(dp(24)))
@@ -155,6 +172,13 @@ class FloatingBotController(private val service: AccessibilityService) {
                 true
             }.getOrDefault(false)
         }
+    }
+
+    private fun refreshPanelInfo() {
+        val connection = panel.findViewWithTag<TextView>("zuno_connection")
+        connection?.text = "MCP · " + BridgeUiState.status.value
+        val capture = panel.findViewWithTag<TextView>("zuno_capture")
+        capture?.text = "Ekran · " + BridgeUiState.captureStatus.value
     }
 
     private fun hidePanel() {
