@@ -168,7 +168,6 @@ private fun ZunoControlScreen() {
                     Text("ZUNO", color = ZunoAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Text("Control AI", color = ZunoText, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
                     Text("Yüzen bot hazır olduğunda ekranın üzerinde görünür. Mikrofon yalnızca botun mikrofon düğmesine dokununca açılır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = { activity?.requestMicrophonePermission() }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, ZunoLine), shape = RoundedCornerShape(16.dp)) { Text("Mikrofon iznini etkinleştir") }
                     Surface(
                         color = ZunoSurface,
                         shape = RoundedCornerShape(24.dp),
@@ -180,12 +179,6 @@ private fun ZunoControlScreen() {
                             ClientConnectionGuide()
                         }
                     }
-
-                    Text(
-                        "Telefon ve tablet için kullanıcı onaylı AI kontrol merkezi.",
-                        color = ZunoMuted,
-                        style = MaterialTheme.typography.bodyLarge
-                    )
 
                     Surface(
                         color = ZunoSurface,
