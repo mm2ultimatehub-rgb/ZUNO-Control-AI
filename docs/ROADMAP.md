@@ -7,7 +7,8 @@
 - [x] MCP stdio host
 - [x] Accessibility tree, click, swipe, text, Back, and allowlisted app launch
 - [x] Password and editable-node value omission
-- [ ] Local build and device smoke test
+- [x] CI Android debug assembly and APK artifact upload
+- [ ] Device smoke test on a physical phone and tablet
 - [ ] Verify screenshot capture on Android 14+ and Android 15+ devices
 
 ## 0.3 — Consent and privacy
@@ -31,5 +32,6 @@
 - [ ] Android unit and instrumentation tests
 - [ ] MCP schema and bridge integration tests
 - [ ] Accessibility tree fixtures for phone and tablet
-- [ ] Build workflow, signed release setup, and versioned APK artifacts
+- [x] GitHub Actions build workflow for Android debug APK and MCP TypeScript
+- [ ] Signed release setup and versioned release APK artifacts
 - [ ] Tablet split-pane and landscape refinement
