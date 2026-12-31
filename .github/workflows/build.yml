@@ -27,7 +27,7 @@ jobs:
         run: npm run build
 
   android:
-    name: Android debug build
+    name: Android APK build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,4 +49,26 @@ jobs:
         with:
           name: zuno-control-ai-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Decode release keystore
+        if: ${{ secrets.KEYSTORE != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/zuno-release.jks"
+          echo "ZUNO_KEYSTORE_PATH=$RUNNER_TEMP/zuno-release.jks" >> "$GITHUB_ENV"
+      - name: Assemble signed release APK
+        if: ${{ env.ZUNO_KEYSTORE_PATH != '' }}
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle :app:assembleRelease
+      - name: Upload signed release APK
+        if: ${{ env.ZUNO_KEYSTORE_PATH != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: zuno-control-ai-signed-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
