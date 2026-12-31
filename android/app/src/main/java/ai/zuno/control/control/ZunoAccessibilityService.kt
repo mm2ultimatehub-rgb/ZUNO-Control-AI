@@ -256,6 +256,10 @@ class ZunoAccessibilityService : AccessibilityService() {
         val pixelX = rootBounds.left + (normalizedX * (rootBounds.width() - 1)).toInt()
         val pixelY = rootBounds.top + (normalizedY * (rootBounds.height() - 1)).toInt()
 
+        if (hasHighImpactLabelAtPoint(root, pixelX, pixelY, 0)) {
+            return failure("DIRECT_USER_ACTION_REQUIRED: a visible label near this coordinate indicates a high-impact action. Complete it manually on the device.")
+        }
+
         val target = findClickableNodeAt(root, pixelX, pixelY, 0)
         if (target != null) {
             if (hasHighImpactLabelInAncestors(target)) {
@@ -284,6 +288,31 @@ class ZunoAccessibilityService : AccessibilityService() {
                 .put("method", "coordinate_gesture")
                 .put("accepted", dispatchGesture(gesture, null, null))
         )
+    }
+
+
+    private fun hasHighImpactLabelAtPoint(
+        node: AccessibilityNodeInfo,
+        x: Int,
+        y: Int,
+        depth: Int
+    ): Boolean {
+        if (depth > MAX_DEPTH || !node.isVisibleToUser) return false
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (!bounds.contains(x, y)) return false
+
+        val label = listOfNotNull(
+            node.text?.toString(),
+            node.contentDescription?.toString()
+        ).joinToString(" ").lowercase()
+        if (HIGH_IMPACT_LABEL.containsMatchIn(label)) return true
+
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            if (hasHighImpactLabelAtPoint(child, x, y, depth + 1)) return true
+        }
+        return false
     }
 
     private fun findClickableNodeAt(
