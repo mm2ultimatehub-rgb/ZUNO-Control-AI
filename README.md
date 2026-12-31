@@ -2,7 +2,7 @@
 
 Native Android screen-control companion with a floating, tap-to-talk ZUNO bot and an MCP host for trusted AI clients.
 
-Current development version: **0.5.5**.
+Current development version: **0.5.6**.
 
 ## Current architecture
 
