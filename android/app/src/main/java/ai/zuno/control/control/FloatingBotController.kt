@@ -170,11 +170,11 @@ class FloatingBotController(private val service: AccessibilityService) {
         Button(service).apply {
             text = label
             setTextColor(if (background == 0xFFA3F0F0.toInt()) 0xFF0B1214.toInt() else 0xFFE6F2F2.toInt())
-            background = GradientDrawable().apply {
+            setBackground(GradientDrawable().apply {
                 setColor(background)
                 cornerRadius = dp(14).toFloat()
                 setStroke(dp(1), if (background == 0xFFA3F0F0.toInt()) 0xFFB8FFFF.toInt() else 0xFF385457.toInt())
-            }
+            })
             textSize = 12f
             isAllCaps = false
             letterSpacing = 0.01f
@@ -366,9 +366,9 @@ class FloatingBotController(private val service: AccessibilityService) {
         private fun startAnimation() {
             if (animator?.isRunning == true) return
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1800L
+                duration = 3200L
                 repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
+                repeatMode = ValueAnimator.RESTART
                 interpolator = AccelerateDecelerateInterpolator()
                 addUpdateListener {
                     phase = it.animatedValue as Float
@@ -380,24 +380,29 @@ class FloatingBotController(private val service: AccessibilityService) {
 
         override fun onDraw(canvas: Canvas) {
             val cx = width / 2f
-            val bob = if (mode == Mode.IDLE) kotlin.math.sin(phase * Math.PI).toFloat() * 1.5f else 0f
+            val wave = (kotlin.math.sin(phase * Math.PI * 2.0).toFloat() + 1f) / 2f
+            val bob = when (mode) {
+                Mode.IDLE -> kotlin.math.sin(phase * Math.PI * 2.0).toFloat() * 1.35f
+                Mode.LISTENING -> kotlin.math.sin(phase * Math.PI * 2.0).toFloat() * 2f
+                Mode.THINKING -> kotlin.math.sin(phase * Math.PI * 2.0).toFloat() * 0.7f
+            }
             val cy = height / 2f + bob
             val baseRadius = width * 0.39f
             val breathe = when (mode) {
-                Mode.IDLE -> 1f + phase * 0.035f
-                Mode.LISTENING -> 1.07f + phase * 0.055f
-                Mode.THINKING -> 1.025f + phase * 0.02f
+                Mode.IDLE -> 1f + wave * 0.025f
+                Mode.LISTENING -> 1.045f + wave * 0.04f
+                Mode.THINKING -> 1.015f + wave * 0.015f
             }
             val radius = baseRadius * breathe
-            val glowRadius = radius * (1.18f + phase * 0.08f)
+            val glowRadius = radius * (1.16f + wave * 0.08f)
             aura.alpha = when (mode) {
-                Mode.LISTENING -> 90 + (phase * 80).toInt()
-                Mode.THINKING -> 75 + (phase * 45).toInt()
-                Mode.IDLE -> 45 + (phase * 35).toInt()
+                Mode.LISTENING -> 88 + (wave * 72).toInt()
+                Mode.THINKING -> 68 + (wave * 42).toInt()
+                Mode.IDLE -> 42 + (wave * 30).toInt()
             }
             canvas.drawCircle(cx, cy, glowRadius, aura)
             canvas.drawCircle(cx, cy, radius, fill)
-            ring.alpha = 150 + (phase * 105).toInt()
+            ring.alpha = 145 + (wave * 105).toInt()
             canvas.drawCircle(cx, cy, radius, ring)
             val orbitAngle = phase * Math.PI * 2.0
             val orbitX = cx + kotlin.math.cos(orbitAngle).toFloat() * radius * 1.12f
@@ -412,8 +417,19 @@ class FloatingBotController(private val service: AccessibilityService) {
                 Mode.THINKING -> cy - radius * 0.02f
                 else -> cy - radius * 0.08f
             }
-            canvas.drawCircle(cx - radius * 0.34f, leftEyeY, eyeR, eye)
-            canvas.drawCircle(cx + radius * 0.34f, rightEyeY, eyeR, eye)
+            // A quick natural blink during idle keeps the tiny mascot expressive, not noisy.
+            val blink = if (mode == Mode.IDLE && phase in 0.22f..0.26f) {
+                1f - abs(phase - 0.24f) / 0.02f
+            } else 0f
+            val eyeHeight = eyeR * (1f - blink * 0.88f).coerceAtLeast(0.12f)
+            canvas.drawOval(
+                RectF(cx - radius * 0.34f - eyeR, leftEyeY - eyeHeight, cx - radius * 0.34f + eyeR, leftEyeY + eyeHeight),
+                eye
+            )
+            canvas.drawOval(
+                RectF(cx + radius * 0.34f - eyeR, rightEyeY - eyeHeight, cx + radius * 0.34f + eyeR, rightEyeY + eyeHeight),
+                eye
+            )
             if (mode == Mode.LISTENING) {
                 val mouthRadius = radius * (0.07f + phase * 0.055f)
                 canvas.drawCircle(cx, cy + radius * 0.28f, mouthRadius, eye)
