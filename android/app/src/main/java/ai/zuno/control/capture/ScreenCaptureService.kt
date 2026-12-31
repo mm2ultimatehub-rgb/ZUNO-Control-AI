@@ -144,6 +144,7 @@ class ScreenCaptureService : Service() {
     private fun resizeCaptureSurface(width: Int, height: Int) {
         if (released || projection == null || width <= 0 || height <= 0) return
 
+        val display = virtualDisplay ?: return
         var nextReader: ImageReader? = null
         try {
             nextReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
@@ -151,7 +152,6 @@ class ScreenCaptureService : Service() {
                 processLatestImage(source)
             }, workerHandler)
 
-            val display = virtualDisplay ?: return
             display.resize(width, height, resources.displayMetrics.densityDpi)
             display.setSurface(nextReader.surface)
 
