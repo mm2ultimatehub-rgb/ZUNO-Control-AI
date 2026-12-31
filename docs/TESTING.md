@@ -17,7 +17,9 @@ This checklist is for development verification. A CI build does not replace test
 - [ ] Verify incorrect tokens are rejected and a second device cannot take over an active bridge.
 - [ ] Request get_ui_tree and verify editable/password values are omitted.
 - [ ] Verify stale node IDs are rejected.
-- [ ] Verify ordinary tap, swipe, Back, and non-password text entry.
+- [ ] Verify ordinary node tap, screenshot-guided tap_at on a non-accessible control, swipe, Back, and non-password text entry.
+- [ ] Verify tap_at fails when screen capture is not active or the last frame is stale.
+- [ ] Verify tap_at blocks a coordinate that falls on an obvious high-impact labelled button.
 - [ ] Verify a password field cannot be used by type_text.
 - [ ] Verify obvious high-impact action labels are blocked from remote tap.
 - [ ] Start MediaProjection, approve Android's prompt, call screen_read, and check that an image is returned.
