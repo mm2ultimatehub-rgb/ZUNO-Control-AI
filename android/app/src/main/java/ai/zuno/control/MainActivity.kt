@@ -282,6 +282,16 @@ private fun ZunoControlScreen() {
                                 border = BorderStroke(1.dp, ZunoLine),
                                 shape = RoundedCornerShape(16.dp)
                             ) { Text("Bağlantıyı kes") }
+                            OutlinedButton(
+                                onClick = {
+                                    ZunoAccessibilityService.disconnectFromActivity()
+                                    activity?.stopScreenCapture()
+                                    feedback = "Acil durdurma: MCP bağlantısı ve ekran paylaşımı kapatıldı."
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                border = BorderStroke(1.dp, Color(0xFFB65C5C)),
+                                shape = RoundedCornerShape(16.dp)
+                            ) { Text("Acil durdurma", color = Color(0xFFFFA0A0)) }
                             Text("Durum: $connectionStatus", color = ZunoAccent)
                             if (feedback.isNotBlank()) {
                                 Text(feedback, color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
