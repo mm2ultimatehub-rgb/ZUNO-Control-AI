@@ -417,6 +417,7 @@ private fun ZunoControlScreen() {
                                 }
                             )
                             ClientConnectionGuide(
+                                mcpUrl = mcpUrl,
                                 claudeToken = claudeToken,
                                 onClaudeTokenChange = { claudeToken = it; saveSecureSetting(context, "claude_token", it) }
                             )
@@ -621,6 +622,7 @@ private fun isSafeBridgeUrl(value: String): Boolean {
 
 @Composable
 private fun ClientConnectionGuide(
+    mcpUrl: String,
     claudeToken: String,
     onClaudeTokenChange: (String) -> Unit
 ) {
@@ -648,7 +650,7 @@ private fun ClientConnectionGuide(
             style = MaterialTheme.typography.bodySmall
         )
         OutlinedTextField(
-            value = buildMcpEndpoint(DEFAULT_SERVER_BASE_URL),
+            value = mcpUrl,
             onValueChange = {},
             readOnly = true,
             modifier = Modifier.fillMaxWidth(),
@@ -656,7 +658,7 @@ private fun ClientConnectionGuide(
             label = { Text("Claude MCP adresi") },
             trailingIcon = {
                 TextButton(onClick = {
-                    copyToClipboard(context, "ZUNO Claude MCP URL", buildMcpEndpoint(DEFAULT_SERVER_BASE_URL))
+                    copyToClipboard(context, "ZUNO Claude MCP URL", mcpUrl)
                 }) { Text("Kopyala") }
             }
         )
