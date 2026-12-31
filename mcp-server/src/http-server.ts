@@ -52,6 +52,22 @@ function authorized(req: IncomingMessage): boolean {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+function applyCors(req: IncomingMessage, res: ServerResponse): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  if (!allowedOrigins.has(origin)) return false;
+
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Authorization, Content-Type, MCP-Protocol-Version, MCP-Session-Id, Last-Event-ID"
+  );
+  res.setHeader("Access-Control-Expose-Headers", "MCP-Session-Id, MCP-Protocol-Version");
+  return true;
+}
+
 function respond(res: ServerResponse, status: number, message: string): void {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify({ error: message }));
@@ -76,8 +92,7 @@ function sessionIdFrom(req: IncomingMessage): string | undefined {
 }
 
 async function handleMcpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const origin = req.headers.origin;
-  if (origin && !allowedOrigins.has(origin)) {
+  if (!applyCors(req, res)) {
     respond(res, 403, "ORIGIN_NOT_ALLOWED: add this exact Origin to MCP_ALLOWED_ORIGINS.");
     return;
   }
@@ -152,6 +167,15 @@ const httpServer = createServer(async (req, res) => {
   }
   if (path !== "/mcp") {
     respond(res, 404, "NOT_FOUND");
+    return;
+  }
+  if (req.method === "OPTIONS") {
+    if (!applyCors(req, res)) {
+      respond(res, 403, "ORIGIN_NOT_ALLOWED: add this exact Origin to MCP_ALLOWED_ORIGINS.");
+      return;
+    }
+    res.writeHead(204);
+    res.end();
     return;
   }
   try {
