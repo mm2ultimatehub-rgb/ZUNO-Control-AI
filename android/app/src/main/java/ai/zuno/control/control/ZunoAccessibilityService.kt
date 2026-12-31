@@ -545,17 +545,6 @@ class ZunoAccessibilityService : AccessibilityService() {
         return if (node.isClickable && node.isEnabled) node else null
     }
 
-    private fun hasHighImpactLabelInAncestors(node: AccessibilityNodeInfo): Boolean {
-        var current: AccessibilityNodeInfo? = node
-        var depth = 0
-        while (current != null && depth <= 5) {
-            if (containsHighImpactActionLabel(current, 0)) return true
-            current = current.parent
-            depth += 1
-        }
-        return false
-    }
-
     private fun tapNode(id: String): JSONObject {
         val currentRoot = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
         if (
