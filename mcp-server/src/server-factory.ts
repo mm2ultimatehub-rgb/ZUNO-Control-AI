@@ -25,6 +25,32 @@ export function createZunoMcpServer(
         return { isError: true, content: [{ type: "text", text: result.error }] };
       }
 
+      const actionData = result.data && typeof result.data === "object"
+        ? result.data as Record<string, unknown>
+        : null;
+      const isDeviceAction = ["tap", "tap_at", "swipe", "type_text", "press_back", "open_app"].includes(name);
+      let verification: unknown = null;
+      if (isDeviceAction && actionData && (actionData.performed === true || actionData.performed === false)) {
+        const checked = await bridge.request("wait_for_screen", { timeout_ms: 900 });
+        verification = checked.ok ? checked.data : { error: checked.error };
+      }
+      if (actionData?.performed === false) {
+        return {
+          isError: true,
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "ACTION_NOT_CONFIRMED: performed=false is never treated as success. Do not repeat blindly; inspect the verification tree first.",
+              action: actionData,
+              verification
+            })
+          }]
+        };
+      }
+      if (actionData?.accepted === false) {
+        return { isError: true, content: [{ type: "text", text: "ACTION_NOT_ACCEPTED: Android rejected the gesture." }] };
+      }
+
       if (name === "screen_read" && result.data && typeof result.data === "object") {
         const frame = result.data as { data?: unknown; mimeType?: unknown; capturedAt?: unknown };
         if (
@@ -41,6 +67,14 @@ export function createZunoMcpServer(
         }
       }
 
+      if (isDeviceAction && actionData && verification !== null) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({ action: actionData, verification })
+          }]
+        };
+      }
       return { content: [{ type: "text", text: JSON.stringify(result.data) }] };
     });
   }
@@ -200,12 +234,12 @@ export function createZunoMcpServer(
   );
   registerTool(
     "tap",
-    "Activate a visible clickable node from the latest get_ui_tree result. Stale nodes and obvious high-impact controls are blocked on the Android device.",
+    "Activate a visible clickable node from the latest get_ui_tree result. Refresh after screen changes. Normal navigation remains available; high-impact controls show a one-shot approval dialog on the phone. Every action is followed by a fresh UI-tree verification.",
     { node_id: z.string().min(1).max(200) }
   );
   registerTool(
     "tap_at",
-    "Tap a visible control by normalized x/y coordinates relative to the active app window. Use only after screen_read returned a fresh screenshot. The Android device checks for obvious high-impact labels before the tap.",
+    "Tap a visible control by normalized x/y coordinates relative to the active app window. Requires a recent screen_read from the same active app with no intervening accessibility event. High-impact controls require one-shot on-device approval. The result includes a post-action UI-tree verification.",
     {
       x: z.number().min(0).max(1),
       y: z.number().min(0).max(1)
@@ -247,7 +281,7 @@ export function createZunoMcpServer(
   );
   registerTool(
     "wait_for_screen",
-    "Wait briefly for the current Android UI to settle, then return an updated accessibility tree.",
+    "Wait until the Android screen has been quiet for a short interval (or the timeout expires), then return a fresh accessibility tree. Use after navigation and every action before reusing node IDs.",
     { timeout_ms: z.number().int().min(500).max(5000).default(1000) }
   );
 
