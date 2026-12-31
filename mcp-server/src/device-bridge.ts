@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 
 export type DeviceResult =
@@ -44,6 +45,23 @@ export class DeviceBridge {
   private readonly wsServer = new WebSocketServer({ noServer: true });
   private readonly token: string;
   private readonly voiceCommands: VoiceCommand[] = [];
+  private attachedServer: Server | null = null;
+
+  private readonly upgradeHandler = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    if (!this.authorizeUpgrade(request)) {
+      socket.write("HTTP/1.1 401 Unauthorized\\r\\nConnection: close\\r\\n\\r\\n");
+      socket.destroy();
+      return;
+    }
+    if (this.isPaired()) {
+      socket.write("HTTP/1.1 409 Conflict\\r\\nConnection: close\\r\\n\\r\\n");
+      socket.destroy();
+      return;
+    }
+    this.wsServer.handleUpgrade(request, socket, head, (ws) => {
+      this.wsServer.emit("connection", ws, request);
+    });
+  };
 
   constructor(
     token: string,
@@ -54,22 +72,6 @@ export class DeviceBridge {
       throw new Error("MCP_BRIDGE_TOKEN must contain at least 32 characters.");
     }
     this.token = token;
-
-    this.httpServer.on("upgrade", (request, socket, head) => {
-      if (!this.authorizeUpgrade(request)) {
-        socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
-        socket.destroy();
-        return;
-      }
-      if (this.isPaired()) {
-        socket.write("HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n");
-        socket.destroy();
-        return;
-      }
-      this.wsServer.handleUpgrade(request, socket, head, (ws) => {
-        this.wsServer.emit("connection", ws, request);
-      });
-    });
 
     this.wsServer.on("connection", (socket) => {
       this.socket = socket;
@@ -96,7 +98,16 @@ export class DeviceBridge {
     return safeTokenMatch(this.token, authorization.slice(prefix.length));
   }
 
+  /** Attach the authenticated Android WebSocket to an existing HTTP listener. */
+  attachTo(server: Server): void {
+    if (this.attachedServer === server) return;
+    if (this.attachedServer) throw new Error("DEVICE_BRIDGE_ALREADY_ATTACHED");
+    this.attachedServer = server;
+    server.on("upgrade", this.upgradeHandler);
+  }
+
   async start(): Promise<void> {
+    if (!this.attachedServer) this.attachTo(this.httpServer);
     await new Promise<void>((resolve, reject) => {
       this.httpServer.once("error", reject);
       this.httpServer.listen(this.port, this.host, () => {
@@ -195,6 +206,12 @@ export class DeviceBridge {
   async stop(): Promise<void> {
     this.failPending("BRIDGE_STOPPED");
     this.socket?.close();
-    await new Promise<void>((resolve) => this.httpServer.close(() => resolve()));
+    if (this.attachedServer) {
+      this.attachedServer.removeListener("upgrade", this.upgradeHandler);
+      this.attachedServer = null;
+    }
+    if (this.httpServer.listening) {
+      await new Promise<void>((resolve) => this.httpServer.close(() => resolve()));
+    }
   }
 }
