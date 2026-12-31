@@ -185,7 +185,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         lastSnapshotPackage = root.packageName?.toString()
         lastSnapshotAt = System.currentTimeMillis()
         val nodes = JSONArray()
-        appendNode(root, "0", nodes, 0)
+        appendNode(root, "0", nodes, 0, redactSubtree = false)
         return JSONObject()
             .put("package", lastSnapshotPackage ?: "unknown")
             .put("captured_at", lastSnapshotAt)
@@ -197,7 +197,8 @@ class ZunoAccessibilityService : AccessibilityService() {
         node: AccessibilityNodeInfo,
         path: String,
         output: JSONArray,
-        depth: Int
+        depth: Int,
+        redactSubtree: Boolean
     ) {
         if (output.length() >= MAX_NODES || depth > MAX_DEPTH) return
 
@@ -205,7 +206,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         nodeCache[id] = node
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
-        val protected = node.isPassword || node.isEditable
+        val protected = redactSubtree || node.isPassword || node.isEditable
 
         val item = JSONObject()
             .put("id", id)
@@ -227,7 +228,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         for (index in 0 until node.childCount) {
             if (output.length() >= MAX_NODES) break
             val child = node.getChild(index) ?: continue
-            appendNode(child, "$path.$index", output, depth + 1)
+            appendNode(child, "$path.$index", output, depth + 1, protected)
         }
     }
 
