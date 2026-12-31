@@ -8,7 +8,7 @@ Native Android control for phones and tablets, with an MCP bridge for AI clients
 - User-controlled Accessibility permission flow.
 - Android-initiated, authenticated WebSocket connection to the host computer.
 - Node.js/TypeScript MCP server over stdio and authenticated Streamable HTTP.
-- MCP tools for screenshot reading (with Android consent), accessibility tree reading, visible-node taps, normalized swipes, ordinary text entry, Back navigation, short waits, and allowlisted app launching.
+- MCP tools for screenshot reading (with Android consent), accessibility tree reading, visible-node taps, screenshot-guided coordinate taps, normalized swipes, ordinary text entry, Back navigation, short waits, and allowlisted app launching.
 - Skill files for safe inspection, task planning, touch control, tablet layouts, and recovery.
 - GitHub Actions checks for the Android debug build and MCP TypeScript compile.
 
