@@ -128,20 +128,21 @@ class ScreenCaptureService : Service() {
     }
 
     private fun processLatestImage(source: ImageReader) {
-        val now = System.currentTimeMillis()
-        if (now - lastFrameProcessedAt.get() < FRAME_INTERVAL_MS) return
-        lastFrameProcessedAt.set(now)
-
         var image: Image? = null
         var paddedBitmap: Bitmap? = null
         var croppedBitmap: Bitmap? = null
         var scaledBitmap: Bitmap? = null
 
         try {
-            image = source.acquireLatestImage() ?: return
-            val plane = image.planes.firstOrNull() ?: return
-            val width = image.width
-            val height = image.height
+            val currentImage = source.acquireLatestImage() ?: return
+            image = currentImage
+            val now = System.currentTimeMillis()
+            if (now - lastFrameProcessedAt.get() < FRAME_INTERVAL_MS) return
+            lastFrameProcessedAt.set(now)
+
+            val plane = currentImage.planes.firstOrNull() ?: return
+            val width = currentImage.width
+            val height = currentImage.height
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
             if (width <= 0 || height <= 0 || pixelStride <= 0) return
