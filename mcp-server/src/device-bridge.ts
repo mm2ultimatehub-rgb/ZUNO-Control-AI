@@ -11,6 +11,13 @@ type PendingRequest = {
   timeout: NodeJS.Timeout;
 };
 
+export type VoiceCommand = {
+  id: string;
+  text: string;
+  capturedAt: number;
+  receivedAt: number;
+};
+
 function safeTokenMatch(expected: string, received: string): boolean {
   const left = Buffer.from(expected);
   const right = Buffer.from(received);
@@ -36,7 +43,7 @@ export class DeviceBridge {
   });
   private readonly wsServer = new WebSocketServer({ noServer: true });
   private readonly token: string;
-  private latestVoiceCommand: { text: string; capturedAt: number } | null = null;
+  private readonly voiceCommands: VoiceCommand[] = [];
 
   constructor(
     token: string,
@@ -105,8 +112,17 @@ export class DeviceBridge {
     return this.socket?.readyState === WebSocket.OPEN;
   }
 
-  getLatestVoiceCommand(): { text: string; capturedAt: number } | null {
-    return this.latestVoiceCommand;
+  /** Return each fresh, explicitly spoken command at most once. */
+  consumeNextVoiceCommand(): Omit<VoiceCommand, "receivedAt"> | null {
+    const freshAfter = Date.now() - 60_000;
+    while (this.voiceCommands.length > 0) {
+      const command = this.voiceCommands.shift()!;
+      if (command.receivedAt >= freshAfter) {
+        const { receivedAt: _receivedAt, ...publicCommand } = command;
+        return publicCommand;
+      }
+    }
+    return null;
   }
 
   async request(action: string, args: Record<string, unknown>): Promise<DeviceResult> {
@@ -143,7 +159,16 @@ export class DeviceBridge {
         ? (message as { text: string }).text.trim().slice(0, 500)
         : "";
       const capturedAt = Number((message as { captured_at?: unknown }).captured_at);
-      if (text) this.latestVoiceCommand = { text, capturedAt: Number.isFinite(capturedAt) ? capturedAt : Date.now() };
+      if (text) {
+        this.voiceCommands.push({
+          id: randomUUID(),
+          text,
+          capturedAt: Number.isFinite(capturedAt) ? capturedAt : Date.now(),
+          receivedAt: Date.now()
+        });
+        // Keep memory bounded even if an MCP client is not polling.
+        while (this.voiceCommands.length > 10) this.voiceCommands.shift();
+      }
       return;
     }
     if (message.type !== "response" || !message.id) return;
