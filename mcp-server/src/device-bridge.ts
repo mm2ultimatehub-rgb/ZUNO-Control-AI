@@ -118,8 +118,11 @@ export class DeviceBridge {
     while (this.voiceCommands.length > 0) {
       const command = this.voiceCommands.shift()!;
       if (command.receivedAt >= freshAfter) {
-        const { receivedAt: _receivedAt, ...publicCommand } = command;
-        return publicCommand;
+        return {
+          id: command.id,
+          text: command.text,
+          capturedAt: command.capturedAt
+        };
       }
     }
     return null;
