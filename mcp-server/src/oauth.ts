@@ -47,7 +47,7 @@ async function oauthStore<T = unknown>(
   if (!url || !apiKey || !secret) {
     throw new Error("Durable OAuth storage is not configured. Set SUPABASE_URL, SUPABASE_ANON_KEY and MCP_OAUTH_STORE_SECRET.");
   }
-  const response = await fetch(url.replace(/\\/$/, "") + "/rest/v1/rpc/zuno_oauth_state", {
+  const response = await fetch(url.replace(/\/$/, "") + "/rest/v1/rpc/zuno_oauth_state", {
     method: "POST",
     headers: {
       apikey: apiKey,
@@ -154,7 +154,7 @@ function escapeHtml(value: string): string {
 
 async function authParams(input: URLSearchParams): Promise<{
   clientId: string; redirectUri: string; challenge: string; state: string; resource: string; scope: string;
-} | null {
+} | null> {
   const clientId = input.get("client_id") ?? "";
   const redirectUri = input.get("redirect_uri") ?? "";
   const challenge = input.get("code_challenge") ?? "";
