@@ -326,7 +326,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         private const val MAX_TEXT_LENGTH = 240
         private const val NODE_TTL_MS = 10_000L
         private val HIGH_IMPACT_LABEL = Regex(
-            "\\b(send|publish|purchase|buy|pay|payment|transfer|delete|remove|erase|wipe|factory reset|reset device|submit|place order|cancel subscription|log out|sign out|revoke access|disable account)\\b",
+            "\\b(send|publish|purchase|buy|pay|payment|transfer|delete|remove|erase|wipe|factory reset|reset device|submit|place order|cancel subscription|log out|sign out|revoke access|disable account|gönder|göndər|paylaş|paylas|satın al|satın al|öde|ödə|ödeme|ödəniş|köçür|sil|kaldır|qaldır|temizle|təmizlə|sıfırla|sifirla|sıfırla|fabrika ayarları|zavod ayarları|yayınla|dərc et|sifariş et|sipariş ver|aboneliği iptal et|abunəliyi ləğv et|çıkış yap|çıxış|erişimi iptal et|girişi ləğv et|hesabı devre dışı bırak|hesabı bağla|отправить|опубликовать|купить|оплатить|перевод|удалить|стереть|сброс|заводские настройки|отменить подписку|выйти|отключить аккаунт)\\b",
             RegexOption.IGNORE_CASE
         )
         private val PACKAGE_NAME = Regex("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$")
