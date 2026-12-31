@@ -6,6 +6,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
+import android.animation.ValueAnimator
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.graphics.PixelFormat
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -89,12 +93,24 @@ class FloatingBotController(private val service: AccessibilityService) {
 
     private fun buildPanel() {
         panel.orientation = LinearLayout.VERTICAL
-        panel.setPadding(dp(16), dp(14), dp(16), dp(14))
-        panel.setBackgroundColor(0xFF142124.toInt())
+        panel.setPadding(dp(18), dp(17), dp(18), dp(16))
+        panel.background = GradientDrawable().apply {
+            setColor(0xF0122023.toInt())
+            cornerRadius = dp(24).toFloat()
+            setStroke(dp(1), 0xFF315456.toInt())
+        }
         val title = TextView(service).apply {
             text = "ZUNO CONTROL"
             setTextColor(0xFFA3F0F0.toInt())
-            textSize = 13f
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        val subtitle = TextView(service).apply {
+            text = "Akıllı telefon asistanın"
+            setTextColor(0xFF84A0A0.toInt())
+            textSize = 11f
+            setPadding(0, dp(3), 0, dp(8))
         }
         val state = TextView(service).apply {
             text = "Hazır · Mikrofon kapalı"
@@ -117,6 +133,7 @@ class FloatingBotController(private val service: AccessibilityService) {
             setPadding(0, dp(2), 0, dp(8))
         }
         panel.addView(title)
+        panel.addView(subtitle)
         panel.addView(state)
         panel.addView(connection)
         panel.addView(capture)
@@ -153,10 +170,19 @@ class FloatingBotController(private val service: AccessibilityService) {
         Button(service).apply {
             text = label
             setTextColor(if (background == 0xFFA3F0F0.toInt()) 0xFF0B1214.toInt() else 0xFFE6F2F2.toInt())
-            setBackgroundColor(background)
+            background = GradientDrawable().apply {
+                setColor(background)
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), if (background == 0xFFA3F0F0.toInt()) 0xFFB8FFFF.toInt() else 0xFF385457.toInt())
+            }
             textSize = 12f
             isAllCaps = false
-            setOnClickListener { action() }
+            letterSpacing = 0.01f
+            elevation = dp(1).toFloat()
+            setOnClickListener {
+                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                action()
+            }
             val margin = LinearLayout.LayoutParams(-1, dp(44))
             margin.topMargin = dp(6)
             layoutParams = margin
@@ -302,21 +328,71 @@ class FloatingBotController(private val service: AccessibilityService) {
         enum class Mode { IDLE, LISTENING, THINKING }
         var mode = Mode.IDLE
             set(value) { field = value; invalidate() }
+        private var phase = 0f
+        private var animator: ValueAnimator? = null
+        private val aura = Paint(3).apply { color = 0x338EF5F5; style = Paint.Style.FILL }
         private val fill = Paint(3).apply { color = 0xFFA3F0F0.toInt() }
         private val eye = Paint(3).apply { color = 0xFF0B1214.toInt() }
-        private val ring = Paint(3).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0xFF315456.toInt() }
+        private val ring = Paint(3).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f; color = 0xFF6CE5E5.toInt() }
+        private val orbit = Paint(3).apply { color = 0xFFE6FFFF.toInt(); style = Paint.Style.FILL }
         private val mouth = Paint(3).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2.4f
             strokeCap = Paint.Cap.ROUND
             color = 0xFF0B1214.toInt()
         }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            startAnimation()
+        }
+
+        override fun onDetachedFromWindow() {
+            animator?.cancel()
+            animator = null
+            super.onDetachedFromWindow()
+        }
+
+        private fun startAnimation() {
+            if (animator?.isRunning == true) return
+            animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 1800L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+                addUpdateListener {
+                    phase = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
         override fun onDraw(canvas: Canvas) {
             val cx = width / 2f
-            val cy = height / 2f
-            val radius = width * 0.43f
+            val bob = if (mode == Mode.IDLE) kotlin.math.sin(phase * Math.PI).toFloat() * 1.5f else 0f
+            val cy = height / 2f + bob
+            val baseRadius = width * 0.39f
+            val breathe = when (mode) {
+                Mode.IDLE -> 1f + phase * 0.035f
+                Mode.LISTENING -> 1.07f + phase * 0.055f
+                Mode.THINKING -> 1.025f + phase * 0.02f
+            }
+            val radius = baseRadius * breathe
+            val glowRadius = radius * (1.18f + phase * 0.08f)
+            aura.alpha = when (mode) {
+                Mode.LISTENING -> 90 + (phase * 80).toInt()
+                Mode.THINKING -> 75 + (phase * 45).toInt()
+                Mode.IDLE -> 45 + (phase * 35).toInt()
+            }
+            canvas.drawCircle(cx, cy, glowRadius, aura)
             canvas.drawCircle(cx, cy, radius, fill)
+            ring.alpha = 150 + (phase * 105).toInt()
             canvas.drawCircle(cx, cy, radius, ring)
+            val orbitAngle = phase * Math.PI * 2.0
+            val orbitX = cx + kotlin.math.cos(orbitAngle).toFloat() * radius * 1.12f
+            val orbitY = cy + kotlin.math.sin(orbitAngle).toFloat() * radius * 1.12f
+            canvas.drawCircle(orbitX, orbitY, width * 0.035f, orbit)
             val eyeR = if (mode == Mode.LISTENING) radius * 0.17f else radius * 0.13f
             val leftEyeY = when (mode) {
                 Mode.THINKING -> cy - radius * 0.20f
@@ -329,7 +405,14 @@ class FloatingBotController(private val service: AccessibilityService) {
             canvas.drawCircle(cx - radius * 0.34f, leftEyeY, eyeR, eye)
             canvas.drawCircle(cx + radius * 0.34f, rightEyeY, eyeR, eye)
             if (mode == Mode.LISTENING) {
-                canvas.drawCircle(cx, cy + radius * 0.28f, radius * 0.075f, eye)
+                val mouthRadius = radius * (0.07f + phase * 0.055f)
+                canvas.drawCircle(cx, cy + radius * 0.28f, mouthRadius, eye)
+            } else if (mode == Mode.THINKING) {
+                val thinkingMouth = RectF(
+                    cx - radius * 0.17f, cy + radius * 0.24f,
+                    cx + radius * 0.17f, cy + radius * 0.43f
+                )
+                canvas.drawArc(thinkingMouth, 190f, 160f, false, mouth)
             } else {
                 val mouthBounds = android.graphics.RectF(
                     cx - radius * 0.22f, cy + radius * 0.12f,
