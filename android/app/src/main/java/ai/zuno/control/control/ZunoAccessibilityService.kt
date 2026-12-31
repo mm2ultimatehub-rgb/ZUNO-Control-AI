@@ -545,7 +545,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         .put("error", error)
 
     companion object {
-        private const val HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000L
+        private const val HEARTBEAT_INTERVAL_MS = 15_000L
         private const val MAX_NODES = 300
         private const val MAX_DEPTH = 18
         private const val MAX_TEXT_LENGTH = 240
