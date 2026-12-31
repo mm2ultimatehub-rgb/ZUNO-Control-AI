@@ -29,15 +29,17 @@ class FloatingBotController(private val service: AccessibilityService) {
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val botFace = BotFaceView(service)
     private val panel = LinearLayout(service)
+    private val botSize = dp(54)
     private val params = WindowManager.LayoutParams(
-        dp(62), dp(62),
+        botSize, botSize,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START
-        x = dp(18)
-        y = dp(190)
+        // Keep the floating control away from page headings and form fields by default.
+        x = (service.resources.displayMetrics.widthPixels - botSize - dp(16)).coerceAtLeast(dp(8))
+        y = (service.resources.displayMetrics.heightPixels - botSize - dp(112)).coerceAtLeast(dp(72))
     }
     private var panelParams: WindowManager.LayoutParams? = null
     private var expanded = false
@@ -66,8 +68,8 @@ class FloatingBotController(private val service: AccessibilityService) {
                     val dy = (event.rawY - lastY).toInt()
                     if (abs(dx) + abs(dy) > dp(5)) dragged = true
                     val display = service.resources.displayMetrics
-                    val maxX = (display.widthPixels - dp(62)).coerceAtLeast(0)
-                    val maxY = (display.heightPixels - dp(62)).coerceAtLeast(dp(24))
+                    val maxX = (display.widthPixels - botSize).coerceAtLeast(0)
+                    val maxY = (display.heightPixels - botSize).coerceAtLeast(dp(24))
                     params.x = (startX + dx).coerceIn(0, maxX)
                     params.y = (startY + dy).coerceIn(dp(24), maxY)
                     runCatching { windowManager.updateViewLayout(botFace, params) }
