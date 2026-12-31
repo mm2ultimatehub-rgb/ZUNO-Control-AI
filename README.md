@@ -14,9 +14,9 @@ Native Android control for phones and tablets, with an MCP bridge for AI clients
 
 ## Not ready yet
 
-Screenshot streaming via MediaProjection, ChatGPT-compatible OAuth 2.1, encrypted token storage, per-action confirmation for destructive tasks, and signed release APK delivery are not implemented yet. A bearer-authenticated Streamable HTTP endpoint is available for clients that support API-key/Bearer authentication. This is an early development build, not a finished unattended-control product.
+Consent-based screenshot capture through Android MediaProjection is now implemented in the Android app and exposed by the MCP screen_read tool. Remaining work includes ChatGPT-compatible OAuth 2.1, encrypted token storage, per-action confirmation for high-impact actions, device testing, and signed release APK delivery. A bearer-authenticated Streamable HTTP endpoint is available for clients that support API-key/Bearer authentication. This is an early development build, not a finished unattended-control product.
 
-The accessibility tree is not a screenshot. It cannot reliably read canvas/video content or custom views that do not expose accessibility nodes. The screenshot tool currently returns a clear not-ready error.
+The accessibility tree is not a screenshot. It cannot reliably read canvas/video content or custom views that do not expose accessibility nodes. Visual capture requires the user to start screen sharing and approve Android's system prompt. The Accessibility tree alone is not a screenshot.
 
 ## Repository layout
 
@@ -29,7 +29,7 @@ The accessibility tree is not a screenshot. It cannot reliably read canvas/video
 
 Open the android/ directory in Android Studio with JDK 17 and Android SDK 35. The Android workflow also assembles the debug APK on GitHub Actions.
 
-For local MCP setup, remote HTTP setup, and device pairing, read mcp-server/README.md.
+For Android permissions, read docs/ANDROID-PERMISSIONS.md. For local MCP setup, remote HTTP setup, and device pairing, read mcp-server/README.md.
 
 ## Safety
 
