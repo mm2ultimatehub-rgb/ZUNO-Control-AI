@@ -15,9 +15,15 @@ const httpToken = process.env.MCP_HTTP_TOKEN ?? "";
 const bridgePort = Number(process.env.MCP_BRIDGE_PORT ?? "8787");
 const bridgeHost = process.env.MCP_BRIDGE_HOST ?? "0.0.0.0";
 const httpPort = Number(process.env.MCP_HTTP_PORT ?? "8788");
-const httpHost = process.env.MCP_HTTP_HOST ?? "0.0.0.0";
+const httpHost = process.env.MCP_HTTP_HOST ?? "127.0.0.1";
 const allowedPackages = new Set(
   (process.env.ZUNO_ALLOWED_PACKAGES ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean)
+);
+const allowedOrigins = new Set(
+  (process.env.MCP_ALLOWED_ORIGINS ?? "")
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean)
@@ -70,6 +76,11 @@ function sessionIdFrom(req: IncomingMessage): string | undefined {
 }
 
 async function handleMcpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const origin = req.headers.origin;
+  if (origin && !allowedOrigins.has(origin)) {
+    respond(res, 403, "ORIGIN_NOT_ALLOWED: add this exact Origin to MCP_ALLOWED_ORIGINS.");
+    return;
+  }
   if (!authorized(req)) {
     res.writeHead(401, { "www-authenticate": "Bearer", "content-type": "application/json" });
     res.end(JSON.stringify({ error: "UNAUTHORIZED" }));
