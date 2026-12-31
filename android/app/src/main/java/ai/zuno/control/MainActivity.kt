@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import ai.zuno.control.capture.ScreenCaptureService
 import ai.zuno.control.control.ZunoAccessibilityService
 
@@ -133,11 +135,11 @@ private fun ZunoControlScreen() {
     val captureActive = captureStatus.startsWith("Ekran paylaşımı açık") ||
         captureStatus == "Paylaşılan uygulama görünmüyor"
 
-    var serverBaseUrl by remember { mutableStateOf(DEFAULT_SERVER_BASE_URL) }
+    var serverBaseUrl by remember { mutableStateOf(loadSecureSetting(context, "server_url").ifBlank { DEFAULT_SERVER_BASE_URL }) }
     val deviceUrl = buildDeviceEndpoint(serverBaseUrl)
     val mcpUrl = buildMcpEndpoint(serverBaseUrl)
-    var deviceToken by remember { mutableStateOf("") }
-    var claudeToken by remember { mutableStateOf("") }
+    var deviceToken by remember { mutableStateOf(loadSecureSetting(context, "device_token")) }
+    var claudeToken by remember { mutableStateOf(loadSecureSetting(context, "claude_token")) }
     var accessEnabled by remember { mutableStateOf(isAccessibilityEnabled(context)) }
     var notificationEnabled by remember { mutableStateOf(isNotificationPermissionGranted(context)) }
     var feedback by remember { mutableStateOf("") }
@@ -274,7 +276,7 @@ private fun ZunoControlScreen() {
                             Text("02 · Sunucu adresi", color = ZunoText, fontWeight = FontWeight.SemiBold)
                             OutlinedTextField(
                                 value = serverBaseUrl,
-                                onValueChange = { serverBaseUrl = it },
+                                onValueChange = { serverBaseUrl = it; saveSecureSetting(context, "server_url", it) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text("Tek sunucu adresi") },
@@ -307,7 +309,7 @@ private fun ZunoControlScreen() {
                             ) { Text("Cihaz anahtarını aç · Render") }
                             OutlinedTextField(
                                 value = deviceToken,
-                                onValueChange = { deviceToken = it },
+                                onValueChange = { deviceToken = it; saveSecureSetting(context, "device_token", it) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
@@ -389,7 +391,7 @@ private fun ZunoControlScreen() {
                             )
                             ClientConnectionGuide(
                                 claudeToken = claudeToken,
-                                onClaudeTokenChange = { claudeToken = it }
+                                onClaudeTokenChange = { claudeToken = it; saveSecureSetting(context, "claude_token", it) }
                             )
                         }
                     }
@@ -485,6 +487,27 @@ private fun isNotificationPermissionGranted(context: Context): Boolean {
 }
 
 
+
+private fun secureSettings(context: Context) = runCatching {
+    val masterKey = MasterKey.Builder(context)
+        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+        .build()
+    EncryptedSharedPreferences.create(
+        context,
+        "zuno_secure_settings",
+        masterKey,
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+}.getOrNull()
+
+private fun loadSecureSetting(context: Context, key: String): String {
+    return secureSettings(context)?.getString(key, "").orEmpty()
+}
+
+private fun saveSecureSetting(context: Context, key: String, value: String) {
+    secureSettings(context)?.edit()?.putString(key, value)?.apply()
+}
 
 private fun buildDeviceEndpoint(value: String): String {
     val base = parseServerBaseUrl(value) ?: return ""
