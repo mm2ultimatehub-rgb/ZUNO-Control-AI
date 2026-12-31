@@ -247,10 +247,14 @@ class ZunoAccessibilityService : AccessibilityService() {
             return failure("INVALID_COORDINATES: x and y must be between 0 and 1.")
         }
 
-        val metrics = resources.displayMetrics
-        val pixelX = (normalizedX * (metrics.widthPixels - 1)).toInt()
-        val pixelY = (normalizedY * (metrics.heightPixels - 1)).toInt()
         val root = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+        val rootBounds = Rect()
+        root.getBoundsInScreen(rootBounds)
+        if (rootBounds.width() <= 0 || rootBounds.height() <= 0) {
+            return failure("ACTIVE_WINDOW_BOUNDS_UNAVAILABLE")
+        }
+        val pixelX = rootBounds.left + (normalizedX * (rootBounds.width() - 1)).toInt()
+        val pixelY = rootBounds.top + (normalizedY * (rootBounds.height() - 1)).toInt()
 
         val target = findClickableNodeAt(root, pixelX, pixelY, 0)
         if (target != null) {
