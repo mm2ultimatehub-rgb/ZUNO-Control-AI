@@ -34,11 +34,13 @@ class ZunoAccessibilityService : AccessibilityService() {
     private val nodeCache = mutableMapOf<String, AccessibilityNodeInfo>()
     private var lastSnapshotPackage: String? = null
     private var lastSnapshotAt: Long = 0L
+    private var floatingBot: FloatingBotController? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeInstance = this
         BridgeUiState.update("Erişilebilirlik hazır · MCP bekleniyor")
+        if (floatingBot == null) floatingBot = FloatingBotController(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -55,6 +57,8 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        floatingBot?.destroy()
+        floatingBot = null
         disconnect()
         if (activeInstance === this) activeInstance = null
         super.onDestroy()
@@ -476,6 +480,16 @@ class ZunoAccessibilityService : AccessibilityService() {
 
         fun disconnectFromActivity() {
             activeInstance?.disconnect()
+        }
+
+        fun sendVoiceCommand(transcript: String) {
+            val safeText = transcript.trim().take(500)
+            if (safeText.isBlank()) return
+            val event = JSONObject()
+                .put("type", "voice_command")
+                .put("text", safeText)
+                .put("captured_at", System.currentTimeMillis())
+            activeInstance?.deviceSocket?.send(event.toString())
         }
     }
 }
