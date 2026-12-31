@@ -245,7 +245,27 @@ class ZunoAccessibilityService : AccessibilityService() {
         if (!node.isVisibleToUser || !node.isEnabled || !node.isClickable) {
             return failure("NODE_NOT_CLICKABLE_OR_VISIBLE")
         }
+        if (containsHighImpactActionLabel(node, 0)) {
+            return failure("DIRECT_USER_ACTION_REQUIRED: this control may send, publish, purchase, transfer, delete, reset, or change account security. Complete this step manually on the device.")
+        }
         return success(JSONObject().put("performed", node.performAction(AccessibilityNodeInfo.ACTION_CLICK)))
+    }
+
+
+    private fun containsHighImpactActionLabel(node: AccessibilityNodeInfo, depth: Int): Boolean {
+        if (depth > 5) return false
+        val label = listOfNotNull(
+            node.text?.toString(),
+            node.contentDescription?.toString()
+        ).joinToString(" ").lowercase()
+
+        if (HIGH_IMPACT_LABEL.containsMatchIn(label)) return true
+
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            if (containsHighImpactActionLabel(child, depth + 1)) return true
+        }
+        return false
     }
 
     private fun swipe(args: JSONObject): JSONObject {
@@ -305,6 +325,10 @@ class ZunoAccessibilityService : AccessibilityService() {
         private const val MAX_DEPTH = 18
         private const val MAX_TEXT_LENGTH = 240
         private const val NODE_TTL_MS = 10_000L
+        private val HIGH_IMPACT_LABEL = Regex(
+            "\\b(send|publish|purchase|buy|pay|payment|transfer|delete|remove|erase|wipe|factory reset|reset device|submit|place order|cancel subscription|log out|sign out|revoke access|disable account)\\b",
+            RegexOption.IGNORE_CASE
+        )
         private val PACKAGE_NAME = Regex("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$")
         @Volatile private var activeInstance: ZunoAccessibilityService? = null
 
