@@ -30,7 +30,9 @@ export function createZunoMcpServer(
         : null;
       const isDeviceAction = ["tap", "tap_at", "swipe", "type_text", "press_back", "open_app"].includes(name);
       let verification: unknown = null;
-      if (isDeviceAction && actionData && (actionData.performed === true || actionData.performed === false)) {
+      if (isDeviceAction && actionData && (
+        actionData.performed === true || actionData.performed === false || name === "open_app"
+      )) {
         const checked = await bridge.request("wait_for_screen", { timeout_ms: 900 });
         verification = checked.ok ? checked.data : { error: checked.error };
       }
