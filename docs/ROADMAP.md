@@ -9,7 +9,8 @@
 - [x] Password and editable-node value omission
 - [x] CI Android debug assembly and APK artifact upload
 - [ ] Device smoke test on a physical phone and tablet
-- [ ] Verify screenshot capture on Android 14+ and Android 15+ devices
+- [ ] Verify screenshot capture on Android 14+ and Android 15+ physical devices
+- [x] Adapt capture surface to Android captured-content size changes and clear stale frames
 
 ## 0.3 — Consent and privacy
 - [x] MediaProjection foreground service with Android's explicit capture consent
