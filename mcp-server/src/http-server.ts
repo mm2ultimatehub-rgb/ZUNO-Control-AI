@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { handleOAuthRequest, isOAuthAccessToken } from "./oauth.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { DeviceBridge } from "./device-bridge.js";
@@ -46,10 +47,13 @@ if (!Number.isInteger(publicPort) || publicPort < 1024 || publicPort > 65535) {
 
 const sessions = new Map<string, Session>();
 
-function authorized(req: IncomingMessage): boolean {
+async function authorized(req: IncomingMessage): Promise<boolean> {
   const value = req.headers.authorization ?? "";
   if (!value.startsWith("Bearer ")) return false;
-  const actual = Buffer.from(value.slice(7));
+  const bearer = value.slice(7);
+  const actual = Buffer.from(bearer);
+  const publicBase = (process.env.MCP_PUBLIC_BASE_URL ?? process.env.RENDER_EXTERNAL_URL ?? (process.env.RENDER_EXTERNAL_HOSTNAME ? "https://" + process.env.RENDER_EXTERNAL_HOSTNAME : "")).replace(/\/$/, "");
+  if (publicBase && await isOAuthAccessToken(bearer, publicBase + "/mcp")) return true;
   // Compare every configured key with constant-time equality; do not reveal
   // which provider key was accepted.
   let matched = false;
@@ -106,8 +110,10 @@ async function handleMcpRequest(req: IncomingMessage, res: ServerResponse, bridg
     respond(res, 403, "ORIGIN_NOT_ALLOWED: add this exact Origin to MCP_ALLOWED_ORIGINS.");
     return;
   }
-  if (!authorized(req)) {
-    res.writeHead(401, { "www-authenticate": 'Bearer realm="ZUNO Control AI"', "content-type": "application/json" });
+  if (!await authorized(req)) {
+    const publicBase = (process.env.MCP_PUBLIC_BASE_URL ?? process.env.RENDER_EXTERNAL_URL ?? (process.env.RENDER_EXTERNAL_HOSTNAME ? "https://" + process.env.RENDER_EXTERNAL_HOSTNAME : "")).replace(/\/$/, "");
+    const metadataUrl = publicBase + "/.well-known/oauth-protected-resource/mcp";
+    res.writeHead(401, { "www-authenticate": 'Bearer realm="ZUNO Control AI", resource_metadata="' + metadataUrl + '", scope="zuno:control"', "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({ error: "UNAUTHORIZED" }));
     return;
   }
@@ -166,6 +172,13 @@ async function handleMcpRequest(req: IncomingMessage, res: ServerResponse, bridg
 const bridge = new DeviceBridge(deviceToken);
 const httpServer = createServer(async (req, res) => {
   const path = new URL(req.url ?? "/", "http://localhost").pathname;
+
+  try {
+    if (await handleOAuthRequest(req, res, path)) return;
+  } catch (error) {
+    respond(res, 500, error instanceof Error ? error.message : "OAUTH_INTERNAL_ERROR");
+    return;
+  }
 
   if (req.method === "GET" && path === "/health") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });

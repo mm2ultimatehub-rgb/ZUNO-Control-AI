@@ -72,11 +72,23 @@ For Claude Web, Desktop, Cowork, or mobile, use a remote custom connector:
 
 Claude's remote connector connects from Anthropic's cloud, so the endpoint must be reachable on HTTPS port 443. A private IP or localhost URL will not work. Local stdio in Claude Desktop is a separate, optional developer setup.
 
-## ChatGPT
+## ChatGPT OAuth
 
-ChatGPT's current custom MCP connection flow is available on eligible Business and Enterprise/Edu web workspaces; account and workspace permissions apply. It is not a general-purpose connection option in every personal ChatGPT account.
+The HTTP MCP host now exposes an OAuth authorization-code flow with PKCE S256, protected-resource metadata, authorization-server metadata, dynamic client registration, short-lived bearer access tokens, and rotating refresh tokens. ChatGPT should be configured to use **OAuth**, not "No authentication".
 
-The current ZUNO remote endpoint uses a static Bearer/API key for Claude. ChatGPT's protected MCP integration uses OAuth authorization flows; this repository does not yet implement that OAuth authorization server. Do not select "no authentication" to bypass this limitation for a device-control server. ChatGPT support remains intentionally marked as unavailable until OAuth and account-level testing are complete.
+Before the first authorization, configure these Render environment variables:
+
+- `MCP_OAUTH_USERNAME`: defaults to `zuno`.
+- `MCP_OAUTH_PASSWORD`: required; set a unique password of at least 16 characters. Do not reuse either Android or Claude token.
+- `MCP_PUBLIC_BASE_URL`: optional; normally inferred from Render's external URL. If set, use the exact public origin, for example `https://your-service.onrender.com`.
+
+The browser authorization page asks for this username/password and explicit permission to control the paired Android device. The OAuth password is separate from `MCP_BRIDGE_TOKEN` and `MCP_CLAUDE_TOKEN`.
+
+OAuth clients, authorization codes, access tokens, refresh tokens, and login-attempt counters are stored in a dedicated private PostgreSQL schema through a restricted RPC. The server requires these Render environment variables (already configured for the connected deployment): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `MCP_OAUTH_STORE_SECRET`. The store secret is never committed to this repository. The private tables have RLS enabled and no direct client policies; the RPC validates the separate server-only secret before accessing state. Keep that secret private and rotate it if it is exposed.
+
+ChatGPT custom MCP connections are web-only and depend on eligible Business or Enterprise/Edu workspace permissions. Personal-account visibility and plan access can vary; verify your account's access before expecting the connector to work. See OpenAI's current [connection guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+
+Never select "No authentication" to bypass authorization for a device-control server.
 
 ## Configuration
 
