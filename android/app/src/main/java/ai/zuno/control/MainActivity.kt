@@ -352,7 +352,15 @@ private fun ZunoControlScreen() {
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("MCP Server", color = ZunoText, fontWeight = FontWeight.SemiBold)
-                            Text("Bu adres AI uygulamasına verilir. Telefonun /device adresinden farklıdır.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                when {
+                                    mcpUrl.isBlank() -> "Önce yukarıya sunucu adresini gir. MCP linki burada otomatik oluşur."
+                                    mcpUrl.startsWith("https://") -> "Genel HTTPS adresi: Claude remote connector için kullanılabilir. ChatGPT için ayrıca OAuth desteği gerekir."
+                                    else -> "Yerel HTTP adresi yalnızca aynı bilgisayardaki veya LAN'daki istemciler içindir. Buluttaki Claude ve ChatGPT bu adrese erişemez."
+                                },
+                                color = ZunoMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                             OutlinedTextField(
                                 value = mcpUrl,
                                 onValueChange = {},
