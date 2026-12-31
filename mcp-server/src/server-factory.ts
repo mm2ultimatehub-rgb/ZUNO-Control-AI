@@ -47,12 +47,75 @@ export function createZunoMcpServer(
 
   registerTool(
     "screen_read",
-    "Return the latest screenshot from an active Android MediaProjection session. The device owner must start screen sharing and approve Android's system prompt first; the tool returns an error when capture is not active.",
+    "Capture and return the newest available Android screen image. Call this whenever visual details are needed; call it again after navigation, scrolling, typing, or waiting for an animation. For a short sequence of rapidly changing screens, use screen_watch. Requires the user-approved Android screen-sharing session.",
     {}
   );
+
+  server.tool(
+    "screen_watch",
+    "Observe a short live sequence from the Android screen. Returns 2–4 timestamped screenshots captured in order over a brief interval, so you can notice transitions, loading states, and animations. This is a bounded snapshot burst, not continuous video. Use it when the user asks you to watch what is happening live or when a screen is changing quickly. Requires active, user-approved Android screen sharing.",
+    {
+      frames: z.number().int().min(2).max(4).default(3),
+      interval_ms: z.number().int().min(350).max(1200).default(450)
+    },
+    async (rawArgs) => {
+      const args = rawArgs as { frames?: number; interval_ms?: number };
+      const count = Math.min(4, Math.max(2, args.frames ?? 3));
+      const interval = Math.min(1200, Math.max(350, args.interval_ms ?? 450));
+      const content: Array<
+        | { type: "image"; data: string; mimeType: "image/jpeg" }
+        | { type: "text"; text: string }
+      > = [];
+      let previousCapturedAt = -1;
+
+      for (let index = 0; index < count; index += 1) {
+        if (index > 0) {
+          await new Promise((resolve) => setTimeout(resolve, interval));
+        }
+        const result = await bridge.request("screen_read", {});
+        if (!result.ok) {
+          if (content.length === 0) {
+            return { isError: true, content: [{ type: "text", text: result.error }] };
+          }
+          content.push({ type: "text", text: "Sequence ended early: " + result.error });
+          break;
+        }
+
+        const frame = result.data as { data?: unknown; mimeType?: unknown; capturedAt?: unknown };
+        if (
+          typeof frame?.data !== "string" ||
+          frame.mimeType !== "image/jpeg" ||
+          typeof frame.capturedAt !== "number"
+        ) {
+          continue;
+        }
+        if (frame.capturedAt === previousCapturedAt) continue;
+        previousCapturedAt = frame.capturedAt;
+        content.push({
+          type: "image",
+          data: frame.data,
+          mimeType: "image/jpeg"
+        });
+        content.push({
+          type: "text",
+          text: "Screen frame " + (content.filter((item) => item.type === "image").length) +
+            " captured at " + new Date(frame.capturedAt).toISOString() + "."
+        });
+      }
+
+      if (!content.some((item) => item.type === "image")) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "No fresh screen frames were received. Check that Android screen sharing is active, then retry." }]
+        };
+      }
+      return { content };
+    }
+  );
+
   registerTool(
     "get_ui_tree",
-    "Read a fresh accessibility tree from the active Android window. Password values and editable field contents are omitted.",
+    "Read a fresh accessibility tree from the active Android window. Password values and editable field contents are omitted. Prefer this for exact labels and controls; combine it with screen_read when visual layout matters.",
     {}
   );
   registerTool(
@@ -97,7 +160,7 @@ export function createZunoMcpServer(
   registerTool(
     "open_app",
     "Launch an installed Android app only when its package name appears in the host-side ZUNO_ALLOWED_PACKAGES allowlist.",
-    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) },
+    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$/) },
     (args) => allowedPackages.has(String(args.package_name))
       ? null
       : "APP_NOT_ALLOWLISTED: add this exact package to ZUNO_ALLOWED_PACKAGES and restart the MCP host."
