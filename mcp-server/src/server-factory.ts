@@ -160,7 +160,7 @@ export function createZunoMcpServer(
   registerTool(
     "open_app",
     "Launch an installed Android app only when its package name appears in the host-side ZUNO_ALLOWED_PACKAGES allowlist.",
-    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$/) },
+    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) },
     (args) => allowedPackages.has(String(args.package_name))
       ? null
       : "APP_NOT_ALLOWLISTED: add this exact package to ZUNO_ALLOWED_PACKAGES and restart the MCP host."
