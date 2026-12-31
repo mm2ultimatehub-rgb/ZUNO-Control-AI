@@ -26,6 +26,7 @@ The app does not yet store the shared token. The MCP host holds the token in its
 - No local one-time confirmation dialog for high-impact actions yet; the label-based block is only a limited fallback.
 - No robust semantic redaction of sensitive non-editable UI content.
 - No pairing QR code, token rotation UI, or multi-device trust list.
+- The remote MCP endpoint uses a static bearer token rather than OAuth-issued per-user tokens.
 - Local ws:// traffic is not encrypted.
 - Screenshots are captured only during an explicitly approved MediaProjection session; screen capture itself does not redact sensitive app content.
 - Host allowlisting protects app launch only; it does not restrict which screens can be opened inside an allowed app.
