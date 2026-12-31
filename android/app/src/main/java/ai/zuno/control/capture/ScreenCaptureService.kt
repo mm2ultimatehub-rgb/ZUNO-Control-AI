@@ -204,7 +204,7 @@ class ScreenCaptureService : Service() {
             val scale = min(1f, MAX_IMAGE_SIDE.toFloat() / max(width, height).toFloat())
             val cropAndScale = Matrix().apply { setScale(scale, scale) }
             // Crop row-stride padding and resize in one bitmap operation to reduce peak memory.
-            encodedBitmap = Bitmap.createBitmap(
+            val outputBitmap = Bitmap.createBitmap(
                 paddedBitmap,
                 0,
                 0,
@@ -213,14 +213,15 @@ class ScreenCaptureService : Service() {
                 cropAndScale,
                 true
             )
+            encodedBitmap = outputBitmap
 
             val output = ByteArrayOutputStream()
-            encodedBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
+            outputBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
             var bytes = output.toByteArray()
 
             if (bytes.size > MAX_FRAME_BYTES) {
                 output.reset()
-                encodedBitmap.compress(Bitmap.CompressFormat.JPEG, 45, output)
+                outputBitmap.compress(Bitmap.CompressFormat.JPEG, 45, output)
                 bytes = output.toByteArray()
             }
 
