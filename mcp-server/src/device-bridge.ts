@@ -34,7 +34,7 @@ export class DeviceBridge {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({
         ok: true,
-        deviceConnected: this.isPaired(),
+        ...this.getStatus(),
         product: "ZUNO Control AI"
       }));
       return;
@@ -45,6 +45,7 @@ export class DeviceBridge {
   private readonly wsServer = new WebSocketServer({ noServer: true });
   private readonly token: string;
   private readonly voiceCommands: VoiceCommand[] = [];
+  private lastHeartbeatAt: number | null = null;
   private attachedServer: Server | null = null;
 
   private readonly upgradeHandler = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
@@ -75,15 +76,22 @@ export class DeviceBridge {
 
     this.wsServer.on("connection", (socket) => {
       this.socket = socket;
+      this.lastHeartbeatAt = Date.now();
       process.stderr.write("[ZUNO] Android device connected.\n");
       socket.on("message", (raw) => this.handleMessage(raw.toString()));
       socket.on("close", () => {
-        if (this.socket === socket) this.socket = null;
+        if (this.socket === socket) {
+          this.socket = null;
+          this.lastHeartbeatAt = null;
+        }
         this.failPending("DEVICE_DISCONNECTED");
         process.stderr.write("[ZUNO] Android device disconnected.\n");
       });
       socket.on("error", () => {
-        if (this.socket === socket) this.socket = null;
+        if (this.socket === socket) {
+          this.socket = null;
+          this.lastHeartbeatAt = null;
+        }
         this.failPending("DEVICE_SOCKET_ERROR");
       });
     });
@@ -121,6 +129,24 @@ export class DeviceBridge {
 
   isPaired(): boolean {
     return this.socket?.readyState === WebSocket.OPEN;
+  }
+
+  getStatus(): {
+    connected: boolean;
+    responsive: boolean;
+    lastHeartbeatAt: number | null;
+    heartbeatAgeMs: number | null;
+  } {
+    const connected = this.isPaired();
+    const heartbeatAgeMs = this.lastHeartbeatAt === null
+      ? null
+      : Math.max(0, Date.now() - this.lastHeartbeatAt);
+    return {
+      connected,
+      responsive: connected && heartbeatAgeMs !== null && heartbeatAgeMs <= 45_000,
+      lastHeartbeatAt: this.lastHeartbeatAt,
+      heartbeatAgeMs
+    };
   }
 
   /** Return each fresh, explicitly spoken command at most once. */
@@ -166,6 +192,10 @@ export class DeviceBridge {
     try {
       message = JSON.parse(raw);
     } catch {
+      return;
+    }
+    if (message.type === "heartbeat") {
+      if (this.socket) this.lastHeartbeatAt = Date.now();
       return;
     }
     if (message.type === "voice_command") {
