@@ -20,7 +20,7 @@ export function createZunoMcpServer(
       if (validationError) {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
-      const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_url"].includes(name);
+      const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url"].includes(name);
       const result = await bridge.request(name, args);
       if (!result.ok) {
         if (isDeviceAction) {
@@ -348,6 +348,11 @@ export function createZunoMcpServer(
     "open_app",
     "Open an installed Android app by its exact package name. The device verifies that the package exists and has a launcher activity.",
     { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) }
+  );
+  registerTool(
+    "open_app_settings",
+    "Open the Android system app-details page for an installed app so the device owner can review and grant or revoke permissions manually. ZUNO never toggles permissions silently.",
+    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$/) }
   );
   registerTool(
     "open_url",
