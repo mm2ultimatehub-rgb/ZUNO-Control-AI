@@ -123,6 +123,5 @@ Never select "No authentication" to bypass authorization for a device-control se
 - `MCP_HTTP_HOST`: defaults to `0.0.0.0`.
 - `MCP_HTTP_PORT`: local fallback port; defaults to `8788`.
 - `MCP_ALLOWED_ORIGINS`: exact comma-separated Origin allowlist for browser clients.
-- `ZUNO_ALLOWED_PACKAGES`: comma-separated allowlist for `open_app`. The Android app checks that the exact package is installed and has a launcher activity before opening it; the old host allowlist is no longer required.
 
 Never commit tokens. Rotate a key immediately if it is exposed. Screen capture requires the device owner to start Android MediaProjection and approve the system prompt; microphone use is tap-to-talk only.
