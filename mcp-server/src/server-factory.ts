@@ -18,20 +18,18 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
       const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "google_search"].includes(name);
+      const actionStartedAt = Date.now();
       const result = await bridge.request(name, args);
       if (!result.ok) {
         if (isDeviceAction) {
-          const checked = await bridge.request("wait_for_screen", { timeout_ms: 500, quiet_ms: 220, poll_ms: 50 });
           return {
             isError: true,
             content: [{
               type: "text",
               text: JSON.stringify({
                 error: result.error,
-                verification: checked.ok ? checked.data : { error: checked.error },
-                next_step: name === "tap_at"
-                  ? "Refresh screen_read and get_ui_tree before deciding whether to retry."
-                  : "Use the returned fresh UI tree before choosing another action; do not reuse stale node IDs."
+                screen_activity: bridge.getRecentScreenActivity(actionStartedAt, 5),
+                next_step: "Refresh with inspect_screen before deciding whether to retry; never reuse stale node IDs."
               })
             }]
           };
@@ -42,12 +40,13 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       const actionData = result.data && typeof result.data === "object"
         ? result.data as Record<string, unknown>
         : null;
-      let verification: unknown = null;
+      // Gesture completion is already confirmed on Android. Reuse the persistent
+      // accessibility event feed instead of making a second device round trip.
+      let screenActivity: unknown = null;
       if (isDeviceAction && actionData && (
         actionData.performed === true || actionData.performed === false || name === "open_app"
       )) {
-        const checked = await bridge.request("wait_for_screen", { timeout_ms: 500, quiet_ms: 220, poll_ms: 50 });
-        verification = checked.ok ? checked.data : { error: checked.error };
+        screenActivity = bridge.getRecentScreenActivity(actionStartedAt, 5);
       }
       if (actionData?.performed === false) {
         return {
@@ -55,9 +54,9 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
           content: [{
             type: "text",
             text: JSON.stringify({
-              error: "ACTION_NOT_CONFIRMED: performed=false is never treated as success. Do not repeat blindly; inspect the verification tree first.",
+              error: "ACTION_NOT_CONFIRMED: performed=false is never treated as success. Do not repeat blindly; inspect the current screen before retrying.",
               action: actionData,
-              verification
+              screen_activity: screenActivity
             })
           }]
         };
@@ -82,11 +81,15 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
         }
       }
 
-      if (isDeviceAction && actionData && verification !== null) {
+      if (isDeviceAction && actionData && screenActivity !== null) {
         return {
           content: [{
             type: "text",
-            text: JSON.stringify({ action: actionData, verification })
+            text: JSON.stringify({
+              action: actionData,
+              screen_activity: screenActivity,
+              note: "Android confirmed the action. Call inspect_screen only when updated screen contents are needed."
+            })
           }]
         };
       }
@@ -330,12 +333,12 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   );
   registerTool(
     "tap",
-    "Activate a visible clickable node from the latest get_ui_tree result. Refresh after screen changes. Normal navigation remains available; high-impact controls show a one-shot approval dialog on the phone. Every action is followed by a fresh UI-tree verification.",
+    "Activate a visible clickable node from the latest get_ui_tree result. Refresh after screen changes. Normal navigation remains available; high-impact controls show a one-shot approval dialog on the phone. Android confirms gesture completion and returns any screen-change events already received; call inspect_screen only when updated screen contents are needed.",
     { node_id: z.string().min(1).max(200) }
   );
   registerTool(
     "tap_at",
-    "Tap a visible control by normalized x/y coordinates relative to the active app window. Requires a recent screen_read from the same active app with no intervening accessibility event. High-impact controls require one-shot on-device approval. The result includes a post-action UI-tree verification.",
+    "Tap a visible control by normalized x/y coordinates relative to the active app window. Requires a recent screen_read from the same active app with no intervening accessibility event. High-impact controls require one-shot on-device approval. Android confirms gesture completion. The result includes any screen-change events already received; call inspect_screen when updated screen contents are needed.",
     {
       x: z.number().min(0).max(1),
       y: z.number().min(0).max(1)
