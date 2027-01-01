@@ -983,8 +983,8 @@ class ZunoAccessibilityService : AccessibilityService() {
         return success(
             JSONObject()
                 .put("enabled", enabled)
-                .put("capture_interval_ms", if (enabled) 160 else 350)
-                .put("max_image_side", if (enabled) 960 else 1440)
+                .put("capture_interval_ms", if (enabled) 120 else 250)
+                .put("max_image_side", if (enabled) 960 else 1280)
         )
     }
 
