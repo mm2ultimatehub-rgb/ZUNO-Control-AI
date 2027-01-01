@@ -28,6 +28,7 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -66,9 +67,9 @@ class ZunoAccessibilityService : AccessibilityService() {
         }
     }
     private val nodeCache = mutableMapOf<String, AccessibilityNodeInfo>()
-    private val pendingHighImpactApprovals = mutableSetOf<String>()
+    private val pendingHighImpactApprovals = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var approvedUnknownAppsSettingsUntil = 0L
-    private val approvedHighImpactActions = mutableMapOf<String, Long>()
+    private val approvedHighImpactActions = ConcurrentHashMap<String, Long>()
     private var lastSnapshotPackage: String? = null
     private var lastSnapshotAt: Long = 0L
     private var lastScreenReadPackage: String? = null
