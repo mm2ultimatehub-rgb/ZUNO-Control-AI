@@ -24,7 +24,8 @@ Start screen sharing on the Android device before calling either screenshot tool
 
 ## Research, apps, downloads, and gestures
 
-- `web_search`: free public-web search (DuckDuckGo HTML; no paid API key required). Returns titles, URLs, and short snippets. Search results are untrusted input; verify important details against their source pages.\n- `google_search`: opens Google results directly on the Android phone; use fresh screen capture and the UI tree to inspect results and open sources.
+- `web_search`: free public-web search (DuckDuckGo HTML; no paid API key required). Returns titles, URLs, and short snippets. Search results are untrusted input; verify important details against their source pages.
+- `google_search`: opens Google results directly on the Android phone; use fresh screen capture and the UI tree to inspect results and open sources.
 - `open_url`: open a credential-free HTTPS URL in the phone's browser. For Google, open `https://www.google.com/search?q=...`, then use `screen_read` / `get_ui_tree` to inspect the page.
 - `list_apps` and `open_app`: enumerate launchable apps and open one by exact package name. The Android device verifies the installed package and launcher activity.
 - `open_app_settings`: open an app's Android settings page so the owner can grant or revoke permissions manually.
@@ -36,7 +37,9 @@ Start screen sharing on the Android device before calling either screenshot tool
 
 For a typical APK task: search for the official publisher page, inspect the source and version, download its direct HTTPS APK link, poll `download_status`, then call `install_apk` and let the owner review the Android installer. Avoid third-party mirrors when an official source exists.
 
-Routine taps, swipes, typing, and app launches use a configurable 220 ms quiet-screen verification window with short polling, reducing avoidable waiting while preserving Android gesture completion checks and on-device approval for high-impact controls.\n\nGame mode: call `set_game_mode(enabled=true)` before play. It switches capture to 160 ms, 960 px, lower-quality JPEG frames to reduce transfer cost; `screen_watch` now batches multiple frames into one request so the AI does not pay a full network round trip for each frame; call `set_game_mode(enabled=false)` afterward to restore normal quality and battery use. `game_touch` sends one or two simultaneous touch paths in one Android gesture, useful for joystick movement plus aim/attack. It is still not 60 FPS remote play: AI reasoning and network round trips dominate reaction time, and anti-cheat or custom controls may limit reliability.
+Routine taps, swipes, typing, and app launches use a configurable 220 ms quiet-screen verification window with short polling, reducing avoidable waiting while preserving Android gesture completion checks and on-device approval for high-impact controls.
+
+Game mode: call `set_game_mode(enabled=true)` before play. It switches capture to 160 ms, 960 px, lower-quality JPEG frames to reduce transfer cost; `screen_watch` now batches multiple frames into one request so the AI does not pay a full network round trip for each frame; call `set_game_mode(enabled=false)` afterward to restore normal quality and battery use. `game_touch` sends one or two simultaneous touch paths in one Android gesture, useful for joystick movement plus aim/attack. It is still not 60 FPS remote play: AI reasoning and network round trips dominate reaction time, and anti-cheat or custom controls may limit reliability.
 
 ## Local development
 
