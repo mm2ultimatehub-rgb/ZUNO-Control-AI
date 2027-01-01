@@ -123,7 +123,7 @@ export function createZunoMcpServer(
         .replace(/&#(\d+);/g, (_match, code) => String.fromCharCode(Number(code)))
         .replace(/\s+/g, " ").trim();
       const anchors = [...html.matchAll(/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
-      const snippets = [...html.matchAll(/class="result__snippet"[^>]*>([\\s\\S]*?)<\\/a>/gi)];
+      const snippets = [...html.matchAll(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi)];
       const results = anchors.slice(0, args.limit ?? 6).flatMap((match, index) => {
         try {
           const rawUrl = decode(match[1] ?? "");
