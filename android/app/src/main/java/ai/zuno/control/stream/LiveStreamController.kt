@@ -91,6 +91,19 @@ class LiveStreamController(
                         onState("projection_stopped")
                         close()
                     }
+
+                    override fun onCapturedContentResize(width: Int, height: Int) {
+                        if (width <= 0 || height <= 0) return
+                        val scale = minOf(1.0, maxCaptureSide.toDouble() / maxOf(width, height).toDouble())
+                        val nextWidth = ((width * scale).toInt().coerceAtLeast(2) / 2) * 2
+                        val nextHeight = ((height * scale).toInt().coerceAtLeast(2) / 2) * 2
+                        handler.post {
+                            if (!closed.get()) {
+                                source?.adaptOutputFormat(nextWidth, nextHeight, fps.coerceIn(5, 30))
+                                capturer?.changeCaptureFormat(nextWidth, nextHeight, fps.coerceIn(5, 30))
+                            }
+                        }
+                    }
                 })
                 capturer = screenCapturer
                 screenCapturer.initialize(helper, context.applicationContext, videoSource.capturerObserver)
