@@ -76,7 +76,7 @@ class ZunoAccessibilityService : AccessibilityService() {
     private var lastScreenReadPackage: String? = null
     private var lastScreenReadAt: Long = 0L
     private var lastScreenReadActivityAt: Long = 0L
-    private var lastScreenActivityAt: Long = 0L
+    @Volatile private var lastScreenActivityAt: Long = 0L
     private var lastScreenActivitySignature: String? = null
     private var lastScreenActivitySignatureAt: Long = 0L
     private var floatingBot: FloatingBotController? = null
@@ -329,6 +329,27 @@ class ZunoAccessibilityService : AccessibilityService() {
                 }
                 if (socket === deviceSocket) socket.send(response.toString())
             }, "ZunoScreenBurst").start()
+        } else if (action == "batch_actions") {
+            // Run the sequence on a worker thread, but dispatch each Android
+            // accessibility operation to the main looper separately.
+            Thread({
+                val response = try {
+                    val result = batchActions(args)
+                    JSONObject()
+                        .put("type", "response")
+                        .put("id", id)
+                        .put("ok", result.optBoolean("ok"))
+                        .put("data", result.opt("data") ?: JSONObject.NULL)
+                        .put("error", result.opt("error") ?: JSONObject.NULL)
+                } catch (error: Exception) {
+                    JSONObject()
+                        .put("type", "response")
+                        .put("id", id)
+                        .put("ok", false)
+                        .put("error", error.message ?: "BATCH_ACTIONS_FAILED")
+                }
+                if (socket === deviceSocket) socket.send(response.toString())
+            }, "ZunoBatchActions").start()
         } else {
             mainHandler.post { actionTask() }
         }
@@ -370,9 +391,9 @@ class ZunoAccessibilityService : AccessibilityService() {
 
     /**
      * Execute a short, pre-planned sequence in one phone round trip.
-     * Every step passes through the existing action handlers, preserving
-     * stale-screen checks, password-field blocking, and one-shot approvals.
-     * The batch stops at the first failure so later steps never use unknown UI state.
+     * Each action is posted separately to the main looper so Accessibility
+     * events can run between steps and invalidate stale screen/node state.
+     * Existing action handlers keep their own safety checks and approvals.
      */
     private fun batchActions(args: JSONObject): JSONObject {
         val steps = args.optJSONArray("actions") ?: return failure("INVALID_BATCH_ACTIONS")
@@ -388,10 +409,10 @@ class ZunoAccessibilityService : AccessibilityService() {
         val prepared = mutableListOf<Pair<String, JSONObject>>()
         for (index in 0 until steps.length()) {
             val step = steps.optJSONObject(index)
-                ?: return failure("INVALID_BATCH_STEP:$index")
+                ?: return failure("INVALID_BATCH_STEP:" + index)
             val actionName = step.optString("action")
             if (actionName !in allowedActions) {
-                return failure("BATCH_ACTION_NOT_ALLOWED:$actionName")
+                return failure("BATCH_ACTION_NOT_ALLOWED:" + actionName)
             }
             prepared.add(actionName to (step.optJSONObject("args") ?: JSONObject()))
         }
@@ -399,20 +420,55 @@ class ZunoAccessibilityService : AccessibilityService() {
         val results = JSONArray()
         var completed = 0
         val startedAt = System.currentTimeMillis()
+        val deadline = startedAt + BATCH_TIMEOUT_MS
+
+        fun stopped(index: Int, error: String): JSONObject = success(
+            JSONObject()
+                .put("completed", completed)
+                .put("total", prepared.size)
+                .put("complete", false)
+                .put("stoppedAt", index)
+                .put("stopError", error)
+                .put("elapsedMs", System.currentTimeMillis() - startedAt)
+                .put("results", results)
+        )
+
         for ((index, step) in prepared.withIndex()) {
             val actionName = step.first
             val stepStartedAt = System.currentTimeMillis()
-            val result = try {
-                executeAction(actionName, step.second)
-            } catch (error: Exception) {
-                failure(error.message ?: "BATCH_STEP_FAILED")
+            val remainingMs = deadline - stepStartedAt
+            if (remainingMs <= 0L) {
+                return stopped(index, "BATCH_TIMEOUT: stopped before action " + (index + 1))
             }
-            val elapsedMs = System.currentTimeMillis() - stepStartedAt
+
+            val resultRef = arrayOfNulls<JSONObject>(1)
+            val latch = CountDownLatch(1)
+            val cancelled = AtomicBoolean(false)
+            val posted = mainHandler.post {
+                if (cancelled.get()) {
+                    latch.countDown()
+                } else {
+                    try {
+                        resultRef[0] = executeAction(actionName, step.second)
+                    } catch (error: Exception) {
+                        resultRef[0] = failure(error.message ?: "BATCH_STEP_FAILED")
+                    } finally {
+                        latch.countDown()
+                    }
+                }
+            }
+            if (!posted) return stopped(index, "BATCH_DISPATCH_FAILED")
+            if (!latch.await(remainingMs, TimeUnit.MILLISECONDS)) {
+                cancelled.set(true)
+                return stopped(index, "BATCH_TIMEOUT: action " + (index + 1) + " exceeded the batch deadline.")
+            }
+
+            val result = resultRef[0] ?: return stopped(index, "BATCH_EMPTY_RESULT:" + index)
             val entry = JSONObject()
                 .put("index", index)
                 .put("action", actionName)
                 .put("ok", result.optBoolean("ok"))
-                .put("elapsedMs", elapsedMs)
+                .put("elapsedMs", System.currentTimeMillis() - stepStartedAt)
 
             if (result.optBoolean("ok")) {
                 completed += 1
@@ -421,18 +477,12 @@ class ZunoAccessibilityService : AccessibilityService() {
                 val error = result.optString("error", "BATCH_STEP_FAILED")
                 entry.put("error", error)
                 results.put(entry)
-                return success(
-                    JSONObject()
-                        .put("completed", completed)
-                        .put("total", prepared.size)
-                        .put("complete", false)
-                        .put("stoppedAt", index)
-                        .put("stopError", error)
-                        .put("elapsedMs", System.currentTimeMillis() - startedAt)
-                        .put("results", results)
-                )
+                return stopped(index, error)
             }
             results.put(entry)
+
+            // Let Android deliver screen-change events before the next step.
+            if (index < prepared.lastIndex) Thread.sleep(BATCH_STEP_YIELD_MS)
         }
 
         return success(
@@ -447,7 +497,6 @@ class ZunoAccessibilityService : AccessibilityService() {
 
     private fun executeAction(action: String, args: JSONObject): JSONObject {
         return when (action) {
-            "batch_actions" -> batchActions(args)
             "set_game_mode" -> setGameMode(args.optBoolean("enabled", false))
             "game_touch" -> gameTouch(args)
             "get_ui_tree" -> success(readUiTree())
@@ -1293,6 +1342,8 @@ class ZunoAccessibilityService : AccessibilityService() {
         private const val MAX_DEPTH = 18
         private const val MAX_TEXT_LENGTH = 240
         private const val NODE_TTL_MS = 3_000L
+        private const val BATCH_TIMEOUT_MS = 12_000L
+        private const val BATCH_STEP_YIELD_MS = 90L
         private val HIGH_IMPACT_LABEL = Regex(
             "\\b(send|publish|purchase|buy|pay|payment|transfer|delete|remove|erase|wipe|factory reset|reset device|submit|place order|cancel subscription|log out|sign out|revoke access|disable account|gönder|göndər|paylaş|paylas|satın al|satın al|öde|ödə|ödeme|ödəniş|köçür|sil|kaldır|qaldır|temizle|təmizlə|sıfırla|sifirla|sıfırla|fabrika ayarları|zavod ayarları|yayınla|dərc et|sifariş et|sipariş ver|aboneliği iptal et|abunəliyi ləğv et|çıkış yap|çıxış|erişimi iptal et|girişi ləğv et|hesabı devre dışı bırak|hesabı bağla|отправить|опубликовать|купить|оплатить|перевод|удалить|стереть|сброс|заводские настройки|отменить подписку|выйти|отключить аккаунт)\\b",
             RegexOption.IGNORE_CASE
