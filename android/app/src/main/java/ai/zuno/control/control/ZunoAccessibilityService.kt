@@ -419,12 +419,22 @@ class ZunoAccessibilityService : AccessibilityService() {
         var completed = 0
         val startedAt = System.currentTimeMillis()
         val deadline = startedAt + BATCH_TIMEOUT_MS
+        fun stopped(index: Int, error: String): JSONObject = success(
+            JSONObject()
+                .put("completed", completed)
+                .put("total", prepared.size)
+                .put("complete", false)
+                .put("stoppedAt", index)
+                .put("stopError", error)
+                .put("elapsedMs", System.currentTimeMillis() - startedAt)
+                .put("results", results)
+        )
         for ((index, step) in prepared.withIndex()) {
             val actionName = step.first
             val stepStartedAt = System.currentTimeMillis()
             val remainingMs = deadline - stepStartedAt
             if (remainingMs <= 0L) {
-                return failure("BATCH_TIMEOUT: stopped before action " + (index + 1) + "; inspect the current screen before retrying.")
+                return stopped(index, "BATCH_TIMEOUT: stopped before action " + (index + 1) + "; inspect the current screen before retrying.")
             }
 
             val resultRef = arrayOfNulls<JSONObject>(1)
@@ -443,13 +453,13 @@ class ZunoAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-            if (!posted) return failure("BATCH_DISPATCH_FAILED")
+            if (!posted) return stopped(index, "BATCH_DISPATCH_FAILED")
             if (!latch.await(remainingMs, TimeUnit.MILLISECONDS)) {
                 cancelled.set(true)
-                return failure("BATCH_TIMEOUT: action " + (index + 1) + " did not finish before the batch deadline.")
+                return stopped(index, "BATCH_TIMEOUT: action " + (index + 1) + " did not finish before the batch deadline.")
             }
 
-            val result = resultRef[0] ?: return failure("BATCH_EMPTY_RESULT:" + index)
+            val result = resultRef[0] ?: return stopped(index, "BATCH_EMPTY_RESULT:" + index)
             val stepElapsedMs = System.currentTimeMillis() - stepStartedAt
             val entry = JSONObject()
                 .put("index", index)
@@ -464,16 +474,7 @@ class ZunoAccessibilityService : AccessibilityService() {
                 val error = result.optString("error", "BATCH_STEP_FAILED")
                 entry.put("error", error)
                 results.put(entry)
-                return success(
-                    JSONObject()
-                        .put("completed", completed)
-                        .put("total", prepared.size)
-                        .put("complete", false)
-                        .put("stoppedAt", index)
-                        .put("stopError", error)
-                        .put("elapsedMs", System.currentTimeMillis() - startedAt)
-                        .put("results", results)
-                )
+                return stopped(index, error)
             }
             results.put(entry)
 
