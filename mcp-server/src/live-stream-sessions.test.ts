@@ -18,6 +18,8 @@ test("viewer token is one-time and bound to its session", () => {
   assert.equal(sessions.attachViewer(created.sessionId, "wrong-token".padEnd(32, "x"), viewer), false);
   assert.equal(sessions.attachViewer(created.sessionId, created.viewerToken, viewer), true);
   assert.equal(sessions.attachViewer(created.sessionId, created.viewerToken, fakeSocket()), false);
+  sessions.detachViewer(created.sessionId, viewer);
+  assert.equal(sessions.attachViewer(created.sessionId, created.viewerToken, fakeSocket()), false);
   assert.equal(sessions.size, 1);
 });
 
