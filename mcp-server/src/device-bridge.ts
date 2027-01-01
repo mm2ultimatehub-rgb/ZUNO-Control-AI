@@ -143,8 +143,13 @@ export class DeviceBridge {
           payload: message.payload
         }));
       });
-      viewer.on("close", () => this.liveStreams.detachViewer(sessionId, viewer));
-      viewer.on("error", () => this.liveStreams.detachViewer(sessionId, viewer));
+      const stopViewerSession = () => {
+        this.liveStreams.detachViewer(sessionId, viewer);
+        this.socket?.send(JSON.stringify({ type: "stream_stop", session_id: sessionId }));
+        this.liveStreams.close(sessionId);
+      };
+      viewer.on("close", stopViewerSession);
+      viewer.on("error", stopViewerSession);
     });
 
     this.wsServer.on("connection", (socket) => {
@@ -167,6 +172,7 @@ export class DeviceBridge {
           this.lastHeartbeatAt = null;
         }
         this.failPending("DEVICE_SOCKET_ERROR");
+        this.liveStreams.closeAll();
       });
     });
   }
