@@ -20,7 +20,7 @@ export function createZunoMcpServer(
       if (validationError) {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
-      const isDeviceAction = ["tap", "tap_at", "swipe", "type_text", "press_back", "open_app", "list_apps", "open_url", "download_file", "download_status", "open_download", "install_apk"].includes(name);
+      const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_url"].includes(name);
       const result = await bridge.request(name, args);
       if (!result.ok) {
         if (isDeviceAction) {
@@ -302,6 +302,15 @@ export function createZunoMcpServer(
     {
       x: z.number().min(0).max(1),
       y: z.number().min(0).max(1)
+    }
+  );
+  registerTool(
+    "long_press",
+    "Hold a visible screen position for 500–1800 ms. Useful for game controls and context menus; high-impact controls still require phone approval.",
+    {
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      duration_ms: z.number().int().min(500).max(1800).default(700)
     }
   );
   registerTool(
