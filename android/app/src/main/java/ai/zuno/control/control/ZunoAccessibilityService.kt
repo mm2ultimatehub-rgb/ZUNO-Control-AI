@@ -314,6 +314,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             "get_ui_tree" -> success(readUiTree())
             "list_apps" -> listApps()
             "open_url" -> openUrl(args.optString("url"))
+            "google_search" -> googleSearch(args.optString("query"))
             "download_file" -> downloadFile(args)
             "download_status" -> downloadStatus(args.optLong("download_id", -1L))
             "open_download" -> openDownload(args.optLong("download_id", -1L))
@@ -812,6 +813,16 @@ class ZunoAccessibilityService : AccessibilityService() {
         val result = JSONArray()
         apps.forEach { result.put(it) }
         return success(JSONObject().put("count", result.length()).put("apps", result))
+    }
+
+    private fun googleSearch(query: String): JSONObject {
+        val cleaned = query.trim().take(200)
+        if (cleaned.length < 2) return failure("INVALID_SEARCH_QUERY")
+        val searchUri = Uri.parse("https://www.google.com/search")
+            .buildUpon()
+            .appendQueryParameter("q", cleaned)
+            .build()
+        return openUrl(searchUri.toString())
     }
 
     private fun openUrl(rawUrl: String): JSONObject {
