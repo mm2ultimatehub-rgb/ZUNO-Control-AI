@@ -69,8 +69,14 @@ class LiveStreamController(
                 peer = checkNotNull(factory).createPeerConnection(configuration, observer)
                 val videoSource = checkNotNull(factory).createVideoSource(true)
                 source = videoSource
-                track = checkNotNull(factory).createVideoTrack("zuno-screen", videoSource).also {
-                    checkNotNull(peer).addTrack(it, listOf("zuno-screen"))
+                track = checkNotNull(factory).createVideoTrack("zuno-screen", videoSource)
+                val sender = checkNotNull(peer).addTrack(checkNotNull(track), listOf("zuno-screen"))
+                val senderParameters = sender.parameters
+                senderParameters.encodings.forEach { encoding ->
+                    encoding.maxBitrateBps = MAX_BITRATE_BPS
+                }
+                if (!sender.setParameters(senderParameters)) {
+                    Log.w(TAG, "WebRTC encoder kept its default bitrate")
                 }
                 val helper = SurfaceTextureHelper.create("ZunoWebRtcCapture", eglContext)
                 texture = helper
@@ -233,6 +239,7 @@ class LiveStreamController(
     companion object {
         private const val TAG = "ZunoLiveStream"
         private const val MAX_SDP_CHARS = 48 * 1024
+        private const val MAX_BITRATE_BPS = 1_500_000
         private const val MAX_QUEUED_CANDIDATES = 64
     }
 }
