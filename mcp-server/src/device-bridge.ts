@@ -140,11 +140,15 @@ export class DeviceBridge {
         if (message.type !== "signal" || !message.payload || typeof message.payload !== "object") return;
         const encoded = JSON.stringify(message.payload);
         if (Buffer.byteLength(encoded, "utf8") > 48 * 1024) return;
-        this.socket?.send(JSON.stringify({
-          type: "stream_signal",
-          session_id: sessionId,
-          payload: message.payload
-        }));
+        try {
+          this.socket?.send(JSON.stringify({
+            type: "stream_signal",
+            session_id: sessionId,
+            payload: message.payload
+          }));
+        } catch {
+          viewer.close(1011, "Device signaling connection lost");
+        }
       });
       const stopViewerSession = () => {
         this.liveStreams.detachViewer(sessionId, viewer);
@@ -237,7 +241,10 @@ export class DeviceBridge {
     const timer = this.liveStreamExpiryTimers.get(sessionId);
     if (timer) clearTimeout(timer);
     this.liveStreamExpiryTimers.delete(sessionId);
-    this.socket?.send(JSON.stringify({ type: "stream_stop", session_id: sessionId }));
+    const socket = this.socket;
+    if (socket?.readyState === WebSocket.OPEN) {
+      try { socket.send(JSON.stringify({ type: "stream_stop", session_id: sessionId })); } catch { /* socket is closing */ }
+    }
     this.liveStreams.close(sessionId);
   }
 
