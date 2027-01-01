@@ -255,6 +255,27 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     }
   );
 
+  server.tool(
+    "perform_actions",
+    "Execute a short sequence of routine Android actions in one device round trip. Actions run in order and stop at the first failure. Allowed actions: swipe, long_press, press_back, type_text, and game_touch. Each action still runs its normal Android validation; high-impact controls still require on-device approval. Do not include passwords, one-time codes, or credentials in type_text.",
+    {
+      actions: z.array(z.object({
+        action: z.enum(["swipe", "long_press", "press_back", "type_text", "game_touch"]),
+        args: z.record(z.string(), z.unknown()).default({})
+      })).min(1).max(4)
+    },
+    async (rawArgs) => {
+      const args = rawArgs as {
+        actions: Array<{ action: string; args: Record<string, unknown> }>;
+      };
+      const result = await bridge.request("perform_actions", { actions: args.actions });
+      if (!result.ok) {
+        return { isError: true, content: [{ type: "text", text: result.error }] };
+      }
+      return { content: [{ type: "text", text: JSON.stringify(result.data) }] };
+    }
+  );
+
   registerTool(
     "set_game_mode",
     "Switch ZUNO to a lower-latency game profile. Enables 160 ms screen capture at 960 px with a smaller JPEG payload; turn it off after gaming to restore normal quality and battery use.",
