@@ -17,7 +17,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       if (validationError) {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
-      const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url"].includes(name);
+      const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "google_search"].includes(name);
       const result = await bridge.request(name, args);
       if (!result.ok) {
         if (isDeviceAction) {
@@ -350,6 +350,11 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     "open_app_settings",
     "Open the Android system app-details page for an installed app so the device owner can review and grant or revoke permissions manually. ZUNO never toggles permissions silently.",
     { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) }
+  );
+  registerTool(
+    "google_search",
+    "Run a Google search on the connected Android phone and open the results in its browser. Use screen_read and get_ui_tree to inspect results and open sources.",
+    { query: z.string().min(2).max(200) }
   );
   registerTool(
     "open_url",
