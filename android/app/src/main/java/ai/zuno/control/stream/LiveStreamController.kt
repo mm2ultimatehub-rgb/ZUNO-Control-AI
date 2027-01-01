@@ -1,5 +1,6 @@
 package ai.zuno.control.stream
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjection
@@ -55,6 +56,7 @@ class LiveStreamController(
         handler.post {
             if (closed.get()) return@post
             try {
+                check(resultCode == Activity.RESULT_OK) { "MEDIA_PROJECTION_CONSENT_REQUIRED" }
                 initializeFactory()
                 val eglContext = checkNotNull(egl).eglBaseContext
                 val iceServers = listOf(
