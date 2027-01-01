@@ -20,6 +20,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import ai.zuno.control.BridgeUiState
+import ai.zuno.control.capture.CaptureProfile
 import ai.zuno.control.capture.ScreenCaptureService
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -432,7 +433,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         val allowedActions = setOf(
             "tap", "tap_at", "swipe", "long_press", "type_text",
             "press_back", "open_app", "open_app_settings", "open_url", "open_google",
-            "google_search", "set_game_mode", "game_touch"
+            "google_search", "set_game_mode", "set_capture_profile", "game_touch"
         )
         val prepared = mutableListOf<Pair<String, JSONObject>>()
         for (index in 0 until steps.length()) {
@@ -544,6 +545,8 @@ class ZunoAccessibilityService : AccessibilityService() {
         }
         return when (action) {
             "set_game_mode" -> setGameMode(args.optBoolean("enabled", false))
+            "set_capture_profile" -> setCaptureProfile(args.optString("profile"))
+            "get_capture_stats" -> getCaptureStats()
             "game_touch" -> gameTouch(args)
             "get_ui_tree" -> success(readUiTree())
             "inspect_screen" -> inspectScreen()
@@ -1124,17 +1127,48 @@ class ZunoAccessibilityService : AccessibilityService() {
         return success(JSONObject().put("accepted", true).put("performed", true).put("verification_required", true))
     }
 
-    private fun setGameMode(enabled: Boolean): JSONObject {
-        gameModeEnabled = enabled
-        ScreenCaptureService.setGameMode(enabled)
+    private fun setGameMode(enabled: Boolean): JSONObject =
+        setCaptureProfile(if (enabled) CaptureProfile.GAME.wireName else CaptureProfile.BALANCED.wireName)
+
+    private fun setCaptureProfile(profileName: String): JSONObject {
+        val profile = CaptureProfile.fromWireName(profileName)
+            ?: return failure("INVALID_CAPTURE_PROFILE: choose balanced, responsive, or game.")
+        ScreenCaptureService.setCaptureProfile(profile)
+        gameModeEnabled = profile == CaptureProfile.GAME
         BridgeUiState.update(
-            if (enabled) "Oyun modu açık · hızlı ekran yakalama" else "Oyun modu kapalı · normal ekran yakalama"
+            when (profile) {
+                CaptureProfile.BALANCED -> "Dengeli ekran yakalama açık"
+                CaptureProfile.RESPONSIVE -> "Hızlı ekran yakalama açık · ağ ve cihaz yüküne bağlı"
+                CaptureProfile.GAME -> "Oyun modu açık · düşük gecikmeli ekran yakalama"
+            }
         )
         return success(
             JSONObject()
-                .put("enabled", enabled)
-                .put("capture_interval_ms", if (enabled) 140 else 250)
-                .put("max_image_side", if (enabled) 960 else 1440)
+                .put("profile", profile.wireName)
+                .put("game_mode", gameModeEnabled)
+                .put("target_interval_ms", profile.frameIntervalMs)
+                .put("max_image_side", profile.maxImageSide)
+                .put("jpeg_quality", profile.jpegQuality)
+                .put("max_frame_bytes", profile.maxFrameBytes)
+                .put("note", "Target pacing only; actual frame rate depends on Android capture, device load, and network.")
+        )
+    }
+
+    private fun getCaptureStats(): JSONObject {
+        val stats = ScreenCaptureService.metrics()
+        return success(
+            JSONObject()
+                .put("active", stats.active)
+                .put("profile", stats.profile)
+                .put("target_interval_ms", stats.targetIntervalMs)
+                .put("measured_fps", stats.measuredFps)
+                .put("frames_captured", stats.framesCaptured)
+                .put("frames_throttled", stats.framesThrottled)
+                .put("frames_dropped_oversize", stats.framesDroppedOversize)
+                .put("encode_failures", stats.encodeFailures)
+                .put("average_encode_ms", stats.averageEncodeMs)
+                .put("last_frame_bytes", stats.lastFrameBytes)
+                .put("last_frame_at_ms", if (stats.lastFrameAtMs > 0L) stats.lastFrameAtMs else JSONObject.NULL)
         )
     }
 
