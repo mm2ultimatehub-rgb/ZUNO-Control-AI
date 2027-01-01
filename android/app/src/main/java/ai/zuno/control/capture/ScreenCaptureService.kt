@@ -84,7 +84,7 @@ class ScreenCaptureService : Service() {
                 intent.getParcelableExtra(EXTRA_RESULT_DATA)
             }
             val sessionId = intent.getStringExtra(EXTRA_STREAM_SESSION_ID).orEmpty()
-            if (resultCode == 0 || resultData == null || sessionId.isBlank()) {
+            if (resultCode != android.app.Activity.RESULT_OK || resultData == null || sessionId.isBlank()) {
                 BridgeUiState.updateCapture("Canlı aktarım başlatılamadı · izin veya oturum eksik")
                 if (sessionId.isNotBlank()) ZunoAccessibilityService.sendLiveStreamStatus(sessionId, "permission_missing")
                 stopSelf(startId)
@@ -122,7 +122,15 @@ class ScreenCaptureService : Service() {
 
     private fun startLiveStream(resultCode: Int, resultData: Intent, sessionId: String) {
         released = false
-        startForeground(NOTIFICATION_ID, buildNotification())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                buildNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification())
+        }
         liveStreamSessionId = sessionId
         val controller = LiveStreamController(
             context = this,
