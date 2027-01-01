@@ -74,6 +74,7 @@ export class DeviceBridge {
   private readonly wsServer = new WebSocketServer({ noServer: true });
   private readonly viewerServer = new WebSocketServer({ noServer: true });
   private readonly liveStreams = new LiveStreamSessions(60_000, 1);
+  private readonly liveStreamExpiryTimers = new Map<string, NodeJS.Timeout>();
   private readonly token: string;
   private readonly voiceCommands: VoiceCommand[] = [];
   private readonly screenActivities: ScreenActivity[] = [];
@@ -96,6 +97,7 @@ export class DeviceBridge {
           viewer.close(1008, "Invalid or already-used stream token");
           return;
         }
+        this.scheduleLiveStreamExpiry(sessionId, 30 * 60_000);
         this.viewerServer.emit("connection", viewer, request, sessionId);
       });
       return;
@@ -164,7 +166,7 @@ export class DeviceBridge {
           this.lastHeartbeatAt = null;
         }
         this.failPending("DEVICE_DISCONNECTED");
-        this.liveStreams.closeAll();
+        this.closeAllLiveStreamSessions();
         process.stderr.write("[ZUNO] Android device disconnected.\n");
       });
       socket.on("error", () => {
@@ -228,12 +230,30 @@ export class DeviceBridge {
       this.liveStreams.close(session.sessionId);
       throw new Error("DEVICE_SEND_FAILED");
     }
+    this.scheduleLiveStreamExpiry(session.sessionId, 60_000);
     return { sessionId: session.sessionId, viewerPath, expiresAt: session.expiresAt };
   }
 
   closeLiveStreamSession(sessionId: string): void {
+    const timer = this.liveStreamExpiryTimers.get(sessionId);
+    if (timer) clearTimeout(timer);
+    this.liveStreamExpiryTimers.delete(sessionId);
     this.socket?.send(JSON.stringify({ type: "stream_stop", session_id: sessionId }));
     this.liveStreams.close(sessionId);
+  }
+
+  private scheduleLiveStreamExpiry(sessionId: string, delayMs: number): void {
+    const existing = this.liveStreamExpiryTimers.get(sessionId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => this.closeLiveStreamSession(sessionId), delayMs);
+    timer.unref();
+    this.liveStreamExpiryTimers.set(sessionId, timer);
+  }
+
+  private closeAllLiveStreamSessions(): void {
+    for (const timer of this.liveStreamExpiryTimers.values()) clearTimeout(timer);
+    this.liveStreamExpiryTimers.clear();
+    this.liveStreams.closeAll();
   }
 
   getLiveStreamSessionCount(): number {
@@ -344,7 +364,7 @@ export class DeviceBridge {
       if (sessionId && status) {
         this.liveStreams.relayToViewer(sessionId, { type: "signal", payload: { type: "status", status } });
         if (status === "closed" || status === "permission_denied" || status === "session_not_active") {
-          this.liveStreams.close(sessionId);
+          this.closeLiveStreamSession(sessionId);
         }
       }
       return;
@@ -352,7 +372,7 @@ export class DeviceBridge {
     if (message.type === "stream_closed") {
       const sessionId = typeof (message as { session_id?: unknown }).session_id === "string"
         ? (message as { session_id: string }).session_id : "";
-      if (sessionId) this.liveStreams.close(sessionId);
+      if (sessionId) this.closeLiveStreamSession(sessionId);
       return;
     }
     if (message.type === "heartbeat") {
