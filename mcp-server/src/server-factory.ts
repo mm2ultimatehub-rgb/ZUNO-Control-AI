@@ -4,9 +4,9 @@ import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(
   bridge: DeviceBridge,
-  allowedPackages: Set<string>
+  _allowedPackages: Set<string>
 ): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.5.6" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.6.0" });
 
   function registerTool(
     name: string,
@@ -20,7 +20,7 @@ export function createZunoMcpServer(
       if (validationError) {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
-      const isDeviceAction = ["tap", "tap_at", "swipe", "type_text", "press_back", "open_app"].includes(name);
+      const isDeviceAction = ["tap", "tap_at", "swipe", "type_text", "press_back", "open_app", "list_apps", "open_url", "download_file", "download_status", "open_download", "install_apk"].includes(name);
       const result = await bridge.request(name, args);
       if (!result.ok) {
         if (isDeviceAction) {
