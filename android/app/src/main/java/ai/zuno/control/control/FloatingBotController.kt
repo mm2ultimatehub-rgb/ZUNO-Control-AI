@@ -55,6 +55,7 @@ class FloatingBotController(private val service: AccessibilityService) {
         y = (service.resources.displayMetrics.heightPixels - botSize - dp(112)).coerceAtLeast(dp(72))
     }
     private var panelParams: WindowManager.LayoutParams? = null
+    private var appAccessButton: Button? = null
     private var expanded = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var listening = false
@@ -182,6 +183,28 @@ class FloatingBotController(private val service: AccessibilityService) {
             addView(sendButton)
         }
         panel.addView(commandRow)
+        appAccessButton = actionButton(
+            if (ZunoAccessibilityService.isAllowAllAppsAccessEnabled()) "✓ Her şeye izin ver · AÇIK"
+            else "Her şeye izin ver · KAPALI",
+            if (ZunoAccessibilityService.isAllowAllAppsAccessEnabled()) 0xFFA3F0F0.toInt() else 0xFF294447.toInt()
+        ) {
+            val enabled = !ZunoAccessibilityService.isAllowAllAppsAccessEnabled()
+            if (ZunoAccessibilityService.setAllowAllAppsAccess(enabled)) {
+                appAccessButton?.text = if (enabled) "✓ Her şeye izin ver · AÇIK" else "Her şeye izin ver · KAPALI"
+                appAccessButton?.setBackground(GradientDrawable().apply {
+                    setColor(if (enabled) 0xFFA3F0F0.toInt() else 0xFF294447.toInt())
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), if (enabled) 0xFFB8FFFF.toInt() else 0xFF385457.toInt())
+                })
+                updatePanelState(
+                    if (enabled) "Otomatik uygulama erişimi açık · hassas işlemler ve Android izinleri yine sorulur"
+                    else "Otomatik erişim kapalı · uygulama bazlı izinler yeniden sorulur"
+                )
+            } else {
+                updatePanelState("Önce ZUNO erişilebilirlik servisini etkinleştir")
+            }
+        }
+        panel.addView(appAccessButton)
         panel.addView(actionButton("Mikrofona dokun · konuş", 0xFFA3F0F0.toInt()) {
             if (listening) stopListening() else startListening()
         })
