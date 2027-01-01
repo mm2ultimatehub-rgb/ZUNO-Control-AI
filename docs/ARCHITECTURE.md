@@ -14,7 +14,9 @@ The service handles a deliberately small command protocol:
 - press_back
 - open_app
 - wait_for_screen
-- screen_read (returns not-ready until MediaProjection is implemented)
+- screen_read (returns a fresh JPEG observation while user-approved MediaProjection is active)
+- set_capture_profile (balanced, responsive, or game capture pacing)
+- get_capture_stats (measured FPS, encode time, image size, and dropped-frame counters)
 
 ### MCP host
 The Node.js process runs the MCP server over stdio and an authenticated WebSocket endpoint for the device. It keeps at most one Android socket open. MCP requests are correlated to Android responses with request IDs and expire after 15 seconds.
@@ -35,6 +37,6 @@ Skills are concise operating policies for AI clients. They explain how to inspec
 ## Current limitations
 
 - One Android device per MCP host process.
-- Screenshot frames are available only while the user has explicitly approved a MediaProjection session. The capture surface resizes when Android reports a new captured-content size, and frames older than three seconds are rejected. Accessibility tree inspection still cannot see arbitrary pixels, video, canvas-only content, or some custom-rendered controls.
+- Screenshot frames are available only while the user has explicitly approved a MediaProjection session. JPEG capture uses reusable bitmap buffers and exposes balanced (166 ms target), responsive (100 ms target), and game (83 ms target) profiles; actual FPS is measured, not guaranteed. This is still request/response JPEG transport, not continuous WebRTC video. The capture surface resizes when Android reports a new captured-content size, and frames older than three seconds are rejected. Accessibility tree inspection still cannot see arbitrary pixels, video, canvas-only content, or some custom-rendered controls.
 - The host exposes both local stdio MCP and an authenticated Streamable HTTP endpoint at /mcp. The HTTP endpoint uses a separate static bearer token and is suitable only for clients that accept API-key/Bearer authentication. ChatGPT custom MCP connections require an OAuth 2.1 authorization flow, which is not implemented yet.
 - The shared token is entered each time and is not persisted by the Android app.
