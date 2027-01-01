@@ -35,7 +35,7 @@ class LiveStreamController(
     private val permissionData: Intent,
     private val onSignal: (JSONObject) -> Unit,
     private val onState: (String) -> Unit,
-    private val maxCaptureSide: Int = 960,
+    private val maxCaptureSide: Int = 1200,
     private val fps: Int = 15
 ) {
     private val closed = AtomicBoolean(false)
