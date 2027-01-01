@@ -10,6 +10,9 @@ import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.animation.ValueAnimator
 import android.view.animation.AccelerateDecelerateInterpolator
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import android.graphics.PixelFormat
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -228,90 +231,376 @@ class FloatingBotController(private val service: AccessibilityService) {
         }
 
     private var approvalView: LinearLayout? = null
-    private var approvalParams: WindowManager.LayoutParams? = null
+    private var approvalTimeout: Runnable? = null
+    private var approvalCountdown: ValueAnimator? = null
+    private var approvalCallback: ((Boolean) -> Unit)? = null
+    private var approvalResolved = false
 
-    /** Show an explicit one-action approval card beside the animated ZUNO bot. */
+    /** Animated, one-action approval card anchored near the floating ZUNO bot. */
     fun showApproval(label: String, onDecision: (Boolean) -> Unit) {
         runCatching {
-            approvalView?.let { runCatching { windowManager.removeView(it) } }
+            clearApprovalImmediately(notifyPending = true)
+            approvalCallback = onDecision
+            approvalResolved = false
+
             val card = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(14), dp(16), dp(14))
+                setPadding(dp(18), dp(16), dp(18), dp(16))
                 background = GradientDrawable().apply {
-                    setColor(0xF0122023.toInt())
-                    cornerRadius = dp(20).toFloat()
-                    setStroke(dp(1), 0xFFA3F0F0.toInt())
+                    setColor(0xF0132225.toInt())
+                    cornerRadius = dp(24).toFloat()
+                    setStroke(dp(1), 0xFF426B6D.toInt())
                 }
                 alpha = 0f
-                scaleX = 0.96f
-                scaleY = 0.96f
+                translationY = dp(34).toFloat()
+                scaleX = 0.94f
+                scaleY = 0.94f
+                elevation = dp(12).toFloat()
+                contentDescription = "ZUNO işlem onayı"
+            }
+
+            val header = LinearLayout(service).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val orb = ApprovalOrbView(service)
+            header.addView(orb, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                rightMargin = dp(12)
+            })
+
+            val headingColumn = LinearLayout(service).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
             }
             val heading = TextView(service).apply {
-                text = "ZUNO · ONAY GEREKİYOR"
+                text = "ZUNO SANA SORUYOR"
                 setTextColor(0xFFA3F0F0.toInt())
                 textSize = 12f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                letterSpacing = 0.06f
+                letterSpacing = 0.075f
             }
+            val headingSub = TextView(service).apply {
+                text = "Bir işlem için onayın gerekiyor"
+                setTextColor(0xFF9CB7B8.toInt())
+                textSize = 11f
+                setPadding(0, dp(3), 0, 0)
+            }
+            headingColumn.addView(heading)
+            headingColumn.addView(headingSub)
+            header.addView(headingColumn, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(header)
+
             val message = TextView(service).apply {
-                text = label.take(150) + "\n\nBu işlemi yapmama izin veriyor musun?"
-                setTextColor(0xFFE6F2F2.toInt())
-                textSize = 14f
-                setPadding(0, dp(9), 0, dp(12))
+                text = label.take(150)
+                setTextColor(0xFFEAF7F7.toInt())
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                maxLines = 3
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, dp(15), 0, dp(5))
             }
+            card.addView(message)
+
+            val detail = TextView(service).apply {
+                text = "Yalnızca bu işlem için geçerlidir."
+                setTextColor(0xFF91AAAA.toInt())
+                textSize = 11f
+                setPadding(0, 0, 0, dp(12))
+            }
+            card.addView(detail)
+
+            val countdownLabel = TextView(service).apply {
+                text = "Yanıt bekleniyor · 20 sn"
+                setTextColor(0xFFA3F0F0.toInt())
+                textSize = 11f
+                setTypeface(typeface, android.graphics.Typeface.MEDIUM)
+                setPadding(0, 0, 0, dp(6))
+            }
+            card.addView(countdownLabel)
+
+            val progressTrack = android.widget.FrameLayout(service).apply {
+                background = GradientDrawable().apply {
+                    setColor(0xFF263B3D.toInt())
+                    cornerRadius = dp(4).toFloat()
+                }
+            }
+            val progressFill = View(service).apply {
+                background = GradientDrawable().apply {
+                    setColor(0xFFA3F0F0.toInt())
+                    cornerRadius = dp(4).toFloat()
+                }
+                pivotX = 0f
+            }
+            progressTrack.addView(progressFill, android.widget.FrameLayout.LayoutParams(-1, -1, Gravity.START))
+            card.addView(progressTrack, LinearLayout.LayoutParams(-1, dp(4)).apply {
+                bottomMargin = dp(14)
+            })
+
             val actions = LinearLayout(service).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            val deny = actionButton("Reddet", 0xFF633535.toInt()) {
-                dismissApproval()
-                onDecision(false)
+            val deny = actionButton("Reddet", 0xFF633B3F.toInt()) {
+                resolveApproval(false, "İşlem reddedildi")
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(6) }
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    rightMargin = dp(6)
+                }
             }
             val allow = actionButton("İzin ver", 0xFFA3F0F0.toInt()) {
-                dismissApproval()
-                onDecision(true)
+                resolveApproval(true, "İzin verildi")
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) }
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    leftMargin = dp(6)
+                }
             }
             actions.addView(deny)
             actions.addView(allow)
-            card.addView(heading)
-            card.addView(message)
             card.addView(actions)
+
             val display = service.resources.displayMetrics
             val p = WindowManager.LayoutParams(
-                (display.widthPixels - dp(28)).coerceAtMost(dp(340)),
+                (display.widthPixels - dp(28)).coerceAtMost(dp(348)),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = dp(92)
+                y = if (params.y < dp(230)) {
+                    (params.y + dp(72)).coerceAtMost(display.heightPixels - dp(210))
+                } else {
+                    (params.y - dp(205)).coerceAtLeast(dp(42))
+                }
             }
+
             windowManager.addView(card, p)
             approvalView = card
-            approvalParams = p
-            card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180L).start()
+
+            // Spring-driven entrance: quick lift, gentle overshoot, then settle.
+            card.animate()
+                .alpha(1f)
+                .setDuration(170L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
+                .start()
+            SpringAnimation(card, DynamicAnimation.TRANSLATION_Y).apply {
+                spring = SpringForce(0f).apply {
+                    stiffness = 620f
+                    dampingRatio = 0.78f
+                }
+                start()
+            }
+            SpringAnimation(card, DynamicAnimation.SCALE_X).apply {
+                spring = SpringForce(1f).apply {
+                    stiffness = 620f
+                    dampingRatio = 0.82f
+                }
+                start()
+            }
+            SpringAnimation(card, DynamicAnimation.SCALE_Y).apply {
+                spring = SpringForce(1f).apply {
+                    stiffness = 620f
+                    dampingRatio = 0.82f
+                }
+                start()
+            }
+
             botFace.mode = BotFaceView.Mode.THINKING
             botFace.invalidate()
+
+            val duration = 20_000L
+            var lastSecond = 20
+            approvalCountdown = ValueAnimator.ofFloat(1f, 0f).apply {
+                this.duration = duration
+                addUpdateListener { animation ->
+                    val fraction = animation.animatedValue as Float
+                    progressFill.scaleX = fraction
+                    val remaining = ((duration * fraction) / 1000f).toInt().coerceAtLeast(0)
+                    if (remaining != lastSecond) {
+                        lastSecond = remaining
+                        countdownLabel.text = "Yanıt bekleniyor · " + remaining + " sn"
+                    }
+                }
+                start()
+            }
+            approvalTimeout = Runnable {
+                resolveApproval(false, "Süre doldu · işlem reddedildi")
+            }.also { mainHandler.postDelayed(it, duration) }
         }.onFailure {
-            BridgeUiState.update("Onay bildirimi açılamadı: " + (it.message ?: "overlay hatası"))
+            clearApprovalImmediately(notifyPending = false)
+            BridgeUiState.update("Onay bildirimi açılamadı: " + (it.message ?: "pencere hatası"))
             onDecision(false)
         }
     }
 
-    private fun dismissApproval() {
+    private fun resolveApproval(allowed: Boolean, resultText: String) {
+        if (approvalResolved) return
+        approvalResolved = true
+        approvalTimeout?.let(mainHandler::removeCallbacks)
+        approvalTimeout = null
+        approvalCountdown?.cancel()
+        approvalCountdown = null
+
+        val callback = approvalCallback
+        approvalCallback = null
+        callback?.invoke(allowed)
+
+        val card = approvalView
+        if (card == null) {
+            botFace.mode = BotFaceView.Mode.IDLE
+            return
+        }
+
+        card.findViewWithTag<TextView>("zuno_approval_result")?.text = resultText
+        val message = card.getChildAt(1) as? TextView
+        message?.text = when {
+            allowed -> "Tamamdır! Onayını aldım."
+            resultText.startsWith("Süre doldu") -> "Yanıt gelmediği için bu işlem durduruldu."
+            else -> "Bu işlemi gerçekleştirmeyeceğim."
+        }
+        val header = card.getChildAt(0) as? LinearLayout
+        (header?.getChildAt(1) as? LinearLayout)?.let { column ->
+            (column.getChildAt(0) as? TextView)?.apply {
+                text = if (allowed) "ONAY VERİLDİ" else "İŞLEM DURDURULDU"
+                setTextColor(if (allowed) 0xFF9DE7BC.toInt() else 0xFFFFA4A4.toInt())
+            }
+            (column.getChildAt(1) as? TextView)?.text = resultText
+        }
+        (header?.getChildAt(0) as? ApprovalOrbView)?.setDecision(allowed)
+
+        for (index in 3 until card.childCount) {
+            (card.getChildAt(index) as? LinearLayout)?.let { row ->
+                for (childIndex in 0 until row.childCount) {
+                    row.getChildAt(childIndex).isEnabled = false
+                    row.getChildAt(childIndex).alpha = 0.55f
+                }
+            }
+        }
+
+        card.postDelayed({
+            card.animate()
+                .alpha(0f)
+                .translationY(-dp(12).toFloat())
+                .setDuration(180L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction {
+                    if (approvalView === card) {
+                        runCatching { windowManager.removeView(card) }
+                        approvalView = null
+                    }
+                }
+                .start()
+            botFace.mode = BotFaceView.Mode.IDLE
+        }, 420L)
+    }
+
+    private fun clearApprovalImmediately(notifyPending: Boolean) {
+        approvalTimeout?.let(mainHandler::removeCallbacks)
+        approvalTimeout = null
+        approvalCountdown?.cancel()
+        approvalCountdown = null
         approvalView?.let { view ->
-            runCatching { view.animate().alpha(0f).setDuration(120L).withEndAction {
-                runCatching { windowManager.removeView(view) }
-            }.start() }
+            view.animate().cancel()
+            runCatching { windowManager.removeView(view) }
         }
         approvalView = null
-        approvalParams = null
+        val callback = approvalCallback
+        approvalCallback = null
+        if (notifyPending && !approvalResolved) callback?.invoke(false)
+        approvalResolved = true
         botFace.mode = BotFaceView.Mode.IDLE
+    }
+
+    private fun dismissApproval() {
+        clearApprovalImmediately(notifyPending = true)
+    }
+
+    private class ApprovalOrbView(context: android.content.Context) : View(context) {
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val featurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f * resources.displayMetrics.density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private var phase = 0f
+        private var decision: Boolean? = null
+        private val pulse = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1500L
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener {
+                phase = it.animatedValue as Float
+                invalidate()
+            }
+        }
+
+        fun setDecision(allowed: Boolean) {
+            decision = allowed
+            pulse.cancel()
+            invalidate()
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (decision == null && !pulse.isStarted) pulse.start()
+        }
+
+        override fun onDetachedFromWindow() {
+            pulse.cancel()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val density = resources.displayMetrics.density
+            val cx = width / 2f
+            val cy = height / 2f
+            val base = minOf(width, height) * 0.24f
+
+            if (decision == null) {
+                for (ring in 0..1) {
+                    val wave = (phase + ring * 0.5f) % 1f
+                    ringPaint.color = 0xFFA3F0F0.toInt()
+                    ringPaint.alpha = ((1f - wave) * 82f).toInt()
+                    ringPaint.style = Paint.Style.STROKE
+                    ringPaint.strokeWidth = 1.3f * density
+                    canvas.drawCircle(cx, cy, base + wave * 9f * density, ringPaint)
+                }
+            }
+
+            corePaint.color = when (decision) {
+                true -> 0xFF9DE7BC.toInt()
+                false -> 0xFFFFA4A4.toInt()
+                null -> 0xFFA3F0F0.toInt()
+            }
+            canvas.drawCircle(cx, cy, base, corePaint)
+
+            featurePaint.color = 0xFF0B1214.toInt()
+            featurePaint.alpha = 255
+            if (decision == true) {
+                val path = android.graphics.Path().apply {
+                    moveTo(cx - base * 0.42f, cy)
+                    lineTo(cx - base * 0.08f, cy + base * 0.32f)
+                    lineTo(cx + base * 0.48f, cy - base * 0.34f)
+                }
+                canvas.drawPath(path, featurePaint)
+            } else if (decision == false) {
+                canvas.drawLine(cx - base * 0.35f, cy - base * 0.35f, cx + base * 0.35f, cy + base * 0.35f, featurePaint)
+                canvas.drawLine(cx + base * 0.35f, cy - base * 0.35f, cx - base * 0.35f, cy + base * 0.35f, featurePaint)
+            } else {
+                featurePaint.style = Paint.Style.FILL
+                canvas.drawCircle(cx - base * 0.32f, cy - base * 0.08f, base * 0.10f, featurePaint)
+                canvas.drawCircle(cx + base * 0.32f, cy - base * 0.08f, base * 0.10f, featurePaint)
+                featurePaint.style = Paint.Style.STROKE
+                canvas.drawArc(
+                    android.graphics.RectF(cx - base * 0.32f, cy - base * 0.02f, cx + base * 0.32f, cy + base * 0.42f),
+                    20f, 140f, false, featurePaint
+                )
+            }
+        }
     }
 
     private fun togglePanel() {
