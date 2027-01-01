@@ -326,7 +326,7 @@ class ZunoAccessibilityService : AccessibilityService() {
                 Thread({
                     try {
                         val response = try {
-                            val result = batchActions(args)
+                            val result = batchActions(args, socket)
                             JSONObject()
                                 .put("type", "response")
                                 .put("id", id)
@@ -397,15 +397,18 @@ class ZunoAccessibilityService : AccessibilityService() {
         dispatch: () -> Unit
     ) {
         var queueFull = false
+        val guardedDispatch = {
+            if (socket === deviceSocket) dispatch()
+        }
         synchronized(requestDispatchLock) {
             if (batchInProgress.get()) {
                 if (deferredDeviceRequests.size >= MAX_DEFERRED_DEVICE_REQUESTS) {
                     queueFull = true
                 } else {
-                    deferredDeviceRequests.addLast(dispatch)
+                    deferredDeviceRequests.addLast(guardedDispatch)
                 }
             } else {
-                dispatch()
+                guardedDispatch()
             }
         }
         if (queueFull) {
@@ -474,7 +477,7 @@ class ZunoAccessibilityService : AccessibilityService() {
      * events can run between steps and invalidate stale screen/node state.
      * Existing action handlers keep their own safety checks and approvals.
      */
-    private fun batchActions(args: JSONObject): JSONObject {
+    private fun batchActions(args: JSONObject, socket: WebSocket): JSONObject {
         val steps = args.optJSONArray("actions") ?: return failure("INVALID_BATCH_ACTIONS")
         if (steps.length() !in 1..4) {
             return failure("INVALID_BATCH_SIZE: send between one and four actions.")
@@ -513,6 +516,9 @@ class ZunoAccessibilityService : AccessibilityService() {
         )
 
         for ((index, step) in prepared.withIndex()) {
+            if (socket !== deviceSocket) {
+                return stopped(index, "DEVICE_DISCONNECTED: batch stopped because the phone connection changed.")
+            }
             val actionName = step.first
             val stepStartedAt = System.currentTimeMillis()
             val remainingMs = deadline - stepStartedAt
@@ -525,6 +531,9 @@ class ZunoAccessibilityService : AccessibilityService() {
             val cancelled = AtomicBoolean(false)
             val posted = mainHandler.post {
                 if (cancelled.get()) {
+                    latch.countDown()
+                } else if (socket !== deviceSocket) {
+                    resultRef[0] = failure("DEVICE_DISCONNECTED: phone connection changed before this action.")
                     latch.countDown()
                 } else {
                     try {
