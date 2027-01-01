@@ -510,6 +510,9 @@ class ZunoAccessibilityService : AccessibilityService() {
         // App discovery and launching are allowed before a session is granted. All
         // inspection and control actions against the foreground app require approval.
         val foregroundPackage = rootInActiveWindow?.packageName?.toString()
+        if (!foregroundPackage.isNullOrBlank() && isSystemConfirmationUi(foregroundPackage)) {
+            return failure("SYSTEM_CONFIRMATION_REQUIRES_DEVICE_OWNER: complete Android permission or installation dialogs directly on the phone.")
+        }
         if (!foregroundPackage.isNullOrBlank() &&
             foregroundPackage != this.packageName &&
             action !in setOf("list_apps", "open_app")
@@ -906,6 +909,13 @@ class ZunoAccessibilityService : AccessibilityService() {
             bounds.left + ":" + bounds.top + ":" + bounds.right + ":" + bounds.bottom)
     }
 
+    /** Android-owned permission/install dialogs must remain a direct user decision. */
+    private fun isSystemConfirmationUi(packageName: String): Boolean =
+        packageName == "com.android.systemui" ||
+            packageName.contains("permissioncontroller", ignoreCase = true) ||
+            packageName == "com.android.packageinstaller" ||
+            packageName == "com.google.android.packageinstaller"
+
     /**
      * Ask once when a different installed app becomes foreground. Approval is
      * scoped to that package and expires after ten minutes; it never grants an
@@ -913,6 +923,7 @@ class ZunoAccessibilityService : AccessibilityService() {
      */
     private fun requestAppSessionApproval(packageName: String) {
         if (packageName.isBlank() || packageName == this.packageName) return
+        if (isSystemConfirmationUi(packageName)) return
         val now = System.currentTimeMillis()
         if ((approvedAppSessions[packageName] ?: 0L) > now) return
         if ((deniedAppAccessUntil[packageName] ?: 0L) > now) return
