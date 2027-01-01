@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { LiveStreamSessions } from "./live-stream-sessions.js";
+import { STREAM_VIEWER_HTML } from "./stream-viewer.js";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
@@ -46,6 +47,16 @@ export class DeviceBridge {
   private socket: WebSocket | null = null;
   private readonly pending = new Map<string, PendingRequest>();
   private readonly httpServer = createServer((req, res) => {
+    if (req.method === "GET" && new URL(req.url ?? "/", "http://localhost").pathname === "/stream-viewer") {
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store, max-age=0",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff"
+      });
+      res.end(STREAM_VIEWER_HTML);
+      return;
+    }
     if (req.method === "GET" && req.url === "/health") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({
@@ -193,12 +204,21 @@ export class DeviceBridge {
   createLiveStreamSession(): { sessionId: string; viewerPath: string; expiresAt: number } {
     if (!this.isPaired()) throw new Error("DEVICE_NOT_CONNECTED");
     const session = this.liveStreams.create();
-    const viewerPath = "/stream?session_id=" + encodeURIComponent(session.sessionId) +
+    const viewerPath = "/stream-viewer?session_id=" + encodeURIComponent(session.sessionId) +
       "&token=" + encodeURIComponent(session.viewerToken);
+    const sent = this.socket?.send(JSON.stringify({
+      type: "stream_start",
+      session_id: session.sessionId
+    })) ?? false;
+    if (!sent) {
+      this.liveStreams.close(session.sessionId);
+      throw new Error("DEVICE_SEND_FAILED");
+    }
     return { sessionId: session.sessionId, viewerPath, expiresAt: session.expiresAt };
   }
 
   closeLiveStreamSession(sessionId: string): void {
+    this.socket?.send(JSON.stringify({ type: "stream_stop", session_id: sessionId }));
     this.liveStreams.close(sessionId);
   }
 
@@ -301,6 +321,18 @@ export class DeviceBridge {
       const sessionId = typeof signal.session_id === "string" ? signal.session_id : "";
       if (!sessionId || !signal.payload || typeof signal.payload !== "object") return;
       this.liveStreams.relayToViewer(sessionId, { type: "signal", payload: signal.payload });
+      return;
+    }
+    if (message.type === "stream_status") {
+      const statusMessage = message as { session_id?: unknown; status?: unknown };
+      const sessionId = typeof statusMessage.session_id === "string" ? statusMessage.session_id : "";
+      const status = typeof statusMessage.status === "string" ? statusMessage.status : "";
+      if (sessionId && status) {
+        this.liveStreams.relayToViewer(sessionId, { type: "signal", payload: { type: "status", status } });
+        if (status === "closed" || status === "permission_denied" || status === "session_not_active") {
+          this.liveStreams.close(sessionId);
+        }
+      }
       return;
     }
     if (message.type === "stream_closed") {
