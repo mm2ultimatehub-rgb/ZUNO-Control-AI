@@ -352,7 +352,7 @@ export function createZunoMcpServer(
   registerTool(
     "open_app_settings",
     "Open the Android system app-details page for an installed app so the device owner can review and grant or revoke permissions manually. ZUNO never toggles permissions silently.",
-    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$/) }
+    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) }
   );
   registerTool(
     "open_url",
