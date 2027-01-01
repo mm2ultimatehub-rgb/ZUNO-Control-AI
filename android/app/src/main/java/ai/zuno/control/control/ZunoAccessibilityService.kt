@@ -10,6 +10,8 @@ import android.provider.Settings
 import android.webkit.URLUtil
 import android.content.Intent
 import android.graphics.Path
+import android.net.Uri
+import android.os.Build
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
