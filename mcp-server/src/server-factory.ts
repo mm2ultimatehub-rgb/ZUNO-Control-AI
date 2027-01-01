@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.1" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.2" });
 
   function registerTool(
     name: string,
@@ -21,7 +21,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       const result = await bridge.request(name, args);
       if (!result.ok) {
         if (isDeviceAction) {
-          const checked = await bridge.request("wait_for_screen", { timeout_ms: 500 });
+          const checked = await bridge.request("wait_for_screen", { timeout_ms: 500, quiet_ms: 220, poll_ms: 50 });
           return {
             isError: true,
             content: [{
@@ -46,7 +46,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       if (isDeviceAction && actionData && (
         actionData.performed === true || actionData.performed === false || name === "open_app"
       )) {
-        const checked = await bridge.request("wait_for_screen", { timeout_ms: 500 });
+        const checked = await bridge.request("wait_for_screen", { timeout_ms: 500, quiet_ms: 220, poll_ms: 50 });
         verification = checked.ok ? checked.data : { error: checked.error };
       }
       if (actionData?.performed === false) {
@@ -184,6 +184,55 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     "screen_read",
     "Capture and return the newest available Android screen image. Call this whenever visual details are needed; call it again after navigation, scrolling, typing, or waiting for an animation. For a short sequence of rapidly changing screens, use screen_watch. Requires the user-approved Android screen-sharing session.",
     {}
+  );
+
+  server.tool(
+    "inspect_screen",
+    "Get one fresh Android screen image and its current accessibility UI tree in a single device request. The tree omits password and editable-field contents. Prefer this instead of calling screen_read and get_ui_tree separately when both visual layout and exact controls are needed. Requires active, user-approved screen sharing.",
+    {},
+    async () => {
+      const result = await bridge.request("inspect_screen", {});
+      if (!result.ok) {
+        return { isError: true, content: [{ type: "text", text: result.error }] };
+      }
+      const data = result.data as {
+        screen?: {
+          data?: unknown;
+          mimeType?: unknown;
+          capturedAt?: unknown;
+          activePackage?: unknown;
+          frameAgeMs?: unknown;
+        };
+        ui?: unknown;
+        observedAt?: unknown;
+      };
+      const frame = data?.screen;
+      if (
+        typeof frame?.data !== "string" ||
+        frame.mimeType !== "image/jpeg" ||
+        !Number.isFinite(frame.capturedAt)
+      ) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "INSPECT_SCREEN_INVALID_RESPONSE: retry screen_read and get_ui_tree separately." }]
+        };
+      }
+      return {
+        content: [
+          { type: "image", data: frame.data, mimeType: "image/jpeg" },
+          {
+            type: "text",
+            text: JSON.stringify({
+              capturedAt: frame.capturedAt,
+              frameAgeMs: frame.frameAgeMs,
+              activePackage: frame.activePackage,
+              observedAt: data.observedAt,
+              ui: data.ui
+            })
+          }
+        ]
+      };
+    }
   );
 
   server.tool(
@@ -388,8 +437,12 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   );
   registerTool(
     "wait_for_screen",
-    "Wait until the Android screen has been quiet for a short interval (or the timeout expires), then return a fresh accessibility tree. Use after navigation and every action before reusing node IDs.",
-    { timeout_ms: z.number().int().min(500).max(5000).default(1000) }
+    "Wait until the Android screen has been quiet for a short configurable interval (or the timeout expires), then return a fresh accessibility tree. Routine action verification uses a faster 220 ms quiet window; raise it for animated screens before reusing node IDs.",
+    {
+      timeout_ms: z.number().int().min(500).max(5000).default(1000),
+      quiet_ms: z.number().int().min(120).max(1000).default(220),
+      poll_ms: z.number().int().min(40).max(200).default(50)
+    }
   );
 
   return server;
