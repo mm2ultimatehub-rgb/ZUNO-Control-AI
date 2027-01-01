@@ -152,7 +152,7 @@ class FloatingBotController(private val service: AccessibilityService) {
         }
         val console = TextView(service).apply {
             tag = "zuno_console"
-            text = BridgeUiState.console.value.takeLast(3).joinToString("\\n")
+            text = BridgeUiState.console.value.takeLast(3).joinToString("\n")
             setTextColor(0xFFB8CCCC.toInt())
             textSize = 9.5f
             maxLines = 3
