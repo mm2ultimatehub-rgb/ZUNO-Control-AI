@@ -12,8 +12,8 @@ android {
         applicationId = "ai.zuno.control"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.6.0"
+        versionCode = 13
+        versionName = "0.7.0"
     }
 
     signingConfigs {
@@ -58,5 +58,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

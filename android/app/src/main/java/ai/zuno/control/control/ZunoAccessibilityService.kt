@@ -1,6 +1,5 @@
 package ai.zuno.control.control
 
-import android.app.AlertDialog
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
@@ -29,6 +28,7 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -67,8 +67,9 @@ class ZunoAccessibilityService : AccessibilityService() {
         }
     }
     private val nodeCache = mutableMapOf<String, AccessibilityNodeInfo>()
-    private val pendingHighImpactApprovals = mutableSetOf<String>()
-    private val approvedHighImpactActions = mutableMapOf<String, Long>()
+    private val pendingHighImpactApprovals = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var approvedUnknownAppsSettingsUntil = 0L
+    private val approvedHighImpactActions = ConcurrentHashMap<String, Long>()
     private var lastSnapshotPackage: String? = null
     private var lastSnapshotAt: Long = 0L
     private var lastScreenReadPackage: String? = null
@@ -647,19 +648,24 @@ class ZunoAccessibilityService : AccessibilityService() {
         val approvedUntil = approvedHighImpactActions.remove(key)
         if (approvedUntil != null && approvedUntil >= now) return false
         if (pendingHighImpactApprovals.add(key)) {
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("ZUNO · İşlem onayı")
-                .setMessage("\"" + label.take(100) + "\" işlemi yüksek etkili olabilir. Bu işlemi bir kez gerçekleştirmeye izin veriyor musun?")
-                .setNegativeButton("İptal") { _, _ -> pendingHighImpactApprovals.remove(key) }
-                .setPositiveButton("Bir kez izin ver") { _, _ ->
+            mainHandler.post {
+                val bot = floatingBot
+                if (bot == null) {
                     pendingHighImpactApprovals.remove(key)
-                    approvedHighImpactActions[key] = System.currentTimeMillis() + 15_000L
-                    BridgeUiState.update("Tek seferlik işlem onayı verildi · işlemi yeniden dene")
+                    BridgeUiState.update("Onay merkezi hazır değil · işlem engellendi")
+                } else {
+                    bot.showApproval(label) { allowed ->
+                        pendingHighImpactApprovals.remove(key)
+                        if (allowed) {
+                            approvedHighImpactActions[key] = System.currentTimeMillis() + 15_000L
+                            BridgeUiState.update("Tek seferlik izin verildi · işlemi yeniden dene")
+                        } else {
+                            approvedHighImpactActions.remove(key)
+                            BridgeUiState.update("İşlem reddedildi · ZUNO devam etmeyecek")
+                        }
+                    }
                 }
-                .setOnCancelListener { pendingHighImpactApprovals.remove(key) }
-                .create()
-            dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-            dialog.show()
+            }
         }
         return true
     }
@@ -946,6 +952,22 @@ class ZunoAccessibilityService : AccessibilityService() {
             return failure("NOT_AN_APK: only a completed APK download can be sent to the system installer.")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            val approvedUntil = approvedUnknownAppsSettingsUntil
+            if (approvedUntil < System.currentTimeMillis()) {
+                mainHandler.post {
+                    floatingBot?.showApproval("APK kurulumu için ZUNO'ya bilinmeyen uygulamaları yükleme ayarını açma izni veriyor musun?") { allowed ->
+                        if (allowed) {
+                            approvedUnknownAppsSettingsUntil = System.currentTimeMillis() + 15_000L
+                            BridgeUiState.update("Tek seferlik izin verildi · APK ayarını açmak için işlemi yeniden dene")
+                        } else {
+                            approvedUnknownAppsSettingsUntil = 0L
+                            BridgeUiState.update("APK yükleme izni reddedildi")
+                        }
+                    }
+                }
+                return failure("USER_CONFIRMATION_REQUIRED: approve the ZUNO floating card, then retry install_apk to open Android's install-source settings.")
+            }
+            approvedUnknownAppsSettingsUntil = 0L
             val settingsIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:$packageName")
@@ -955,7 +977,7 @@ class ZunoAccessibilityService : AccessibilityService() {
                 JSONObject()
                     .put("user_action_required", true)
                     .put("permission", "Install unknown apps")
-                    .put("message", "Enable Allow from this source for ZUNO in Android settings, return to ZUNO, then call install_apk again.")
+                    .put("message", "Android settings opened after ZUNO approval. Enable Allow from this source, return to ZUNO, then call install_apk again.")
             )
         }
         val apkUri = manager.getUriForDownloadedFile(downloadId) ?: return failure("APK_URI_UNAVAILABLE")
