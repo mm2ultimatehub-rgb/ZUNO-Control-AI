@@ -14,7 +14,7 @@ Current development version: **0.9.2**.
 
 ## Capabilities
 
-- Read the current screen and accessibility UI tree; collect 2–4 fresh screen frames in one background device round trip to reduce observation latency.
+- Inspect the current screen and accessibility UI tree together in one device round trip; collect 2–4 fresh frames in one background request for short screen watches.
 - Detect navigation and scrolling events without forwarding visible text in event metadata.
 - Search the public web without a paid API key, then open Google search URLs or source pages in the Android browser.
 - Discover installed launcher apps and open an app by its exact package name.
