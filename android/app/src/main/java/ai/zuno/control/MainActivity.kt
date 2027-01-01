@@ -61,10 +61,18 @@ class MainActivity : ComponentActivity() {
     }
 
     @Volatile private var pendingLiveStreamSessionId: String? = null
+    @Volatile private var cancelledLiveStreamSessionId: String? = null
 
     private val screenCapturePermission = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        val cancelledSessionId = cancelledLiveStreamSessionId
+        if (!cancelledSessionId.isNullOrBlank()) {
+            cancelledLiveStreamSessionId = null
+            ZunoAccessibilityService.sendLiveStreamStatus(cancelledSessionId, "cancelled")
+            BridgeUiState.updateCapture("Canlı aktarım iptal edildi")
+            return@registerForActivityResult
+        }
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
             val streamSessionId = pendingLiveStreamSessionId
@@ -94,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeInstance = this
         setContent { ZunoControlScreen() }
         handleBotIntent(intent)
     }
@@ -134,6 +143,11 @@ class MainActivity : ComponentActivity() {
         startActivity(intent)
     }
 
+    override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
+        super.onDestroy()
+    }
+
     private fun launchScreenCapturePrompt() {
         val manager = getSystemService(MediaProjectionManager::class.java)
         screenCapturePermission.launch(manager.createScreenCaptureIntent())
@@ -144,6 +158,16 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        @Volatile private var activeInstance: MainActivity? = null
+
+        fun cancelPendingLiveStream(sessionId: String) {
+            val activity = activeInstance ?: return
+            if (activity.pendingLiveStreamSessionId == sessionId) {
+                activity.pendingLiveStreamSessionId = null
+                activity.cancelledLiveStreamSessionId = sessionId
+            }
+        }
+
         const val ACTION_START_SCREEN_SHARE = "ai.zuno.control.action.START_SCREEN_SHARE"
         const val ACTION_START_LIVE_STREAM = "ai.zuno.control.action.START_LIVE_STREAM"
         const val EXTRA_STREAM_SESSION_ID = "ai.zuno.control.action.STREAM_SESSION_ID"
