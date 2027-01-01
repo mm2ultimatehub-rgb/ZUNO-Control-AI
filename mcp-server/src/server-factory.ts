@@ -347,7 +347,7 @@ export function createZunoMcpServer(
   registerTool(
     "open_app",
     "Open an installed Android app by its exact package name. The device verifies that the package exists and has a launcher activity.",
-    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$/) }
+    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) }
   );
   registerTool(
     "open_url",
