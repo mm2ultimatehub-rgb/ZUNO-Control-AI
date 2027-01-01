@@ -306,7 +306,9 @@ class ZunoAccessibilityService : AccessibilityService() {
 
         if (action == "wait_for_screen") {
             val timeout = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
-            scheduleStableScreenResponse(timeout, actionTask)
+            val quiet = args.optLong("quiet_ms", 220L).coerceIn(120L, 1000L)
+            val poll = args.optLong("poll_ms", 50L).coerceIn(40L, 200L)
+            scheduleStableScreenResponse(timeout, quiet, poll, actionTask)
         } else if (action == "screen_burst") {
             // Collect frames away from the main thread so capture never blocks UI or gestures.
             Thread({
@@ -371,6 +373,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             "set_game_mode" -> setGameMode(args.optBoolean("enabled", false))
             "game_touch" -> gameTouch(args)
             "get_ui_tree" -> success(readUiTree())
+            "inspect_screen" -> inspectScreen()
             "list_apps" -> listApps()
             "open_url" -> openUrl(args.optString("url"))
             "google_search" -> googleSearch(args.optString("query"))
@@ -435,20 +438,40 @@ class ZunoAccessibilityService : AccessibilityService() {
         )
     }
 
-    private fun scheduleStableScreenResponse(timeoutMs: Long, action: () -> Unit) {
+    private fun inspectScreen(): JSONObject {
+        val screenResult = readScreenImage()
+        if (!screenResult.optBoolean("ok")) return screenResult
+        val screenData = screenResult.optJSONObject("data")
+            ?: return failure("SCREEN_FRAME_UNAVAILABLE")
+        val uiTree = readUiTree()
+        return success(
+            JSONObject()
+                .put("screen", screenData)
+                .put("ui", uiTree)
+                .put("observedAt", System.currentTimeMillis())
+        )
+    }
+
+    private fun scheduleStableScreenResponse(
+        timeoutMs: Long,
+        quietMs: Long,
+        pollMs: Long,
+        action: () -> Unit
+    ) {
         val deadline = System.currentTimeMillis() + timeoutMs
         val check = object : Runnable {
             override fun run() {
                 val now = System.currentTimeMillis()
                 val quietFor = now - lastScreenActivityAt
-                if (quietFor >= 350L || now >= deadline) {
+                if (quietFor >= quietMs || now >= deadline) {
                     action()
                 } else {
-                    mainHandler.postDelayed(this, 120L)
+                    val remaining = (deadline - now).coerceAtLeast(1L)
+                    mainHandler.postDelayed(this, minOf(pollMs, remaining))
                 }
             }
         }
-        mainHandler.postDelayed(check, 250L)
+        mainHandler.postDelayed(check, minOf(100L, pollMs))
     }
 
     private fun readUiTree(): JSONObject {
