@@ -19,7 +19,7 @@ The Android pairing secret and the AI-client secret must be different. Never pas
 - `screen_read` returns the newest available screenshot from an Android screen-sharing session approved by the device owner.
 - `screen_watch` asks the phone to collect 2–4 unique, timestamped frames locally in the background and returns them in one device round trip. This removes repeated request/response overhead between individual frames. It remains a bounded frame burst, not a continuous video stream.
 
-Start screen sharing on the Android device before calling either screenshot tool. Stop sharing when visual inspection is no longer needed.
+Normal screen capture now targets 250 ms at up to 1280 px; game mode targets 120 ms at 960 px with smaller JPEG payloads. These are capture intervals, not guaranteed AI response rates.\n\nStart screen sharing on the Android device before calling either screenshot tool. Stop sharing when visual inspection is no longer needed.
 
 ## Research, apps, downloads, and gestures
 
@@ -39,7 +39,7 @@ For a typical APK task: search for the official publisher page, inspect the sour
 
 Routine taps and text entry rely on Android action confirmation instead of automatically requesting a second full accessibility-tree snapshot. Actions that explicitly require visual verification still request a fresh tree. This removes avoidable round trips while preserving Android gesture completion and on-device approval for high-impact controls.
 
-Game mode: call `set_game_mode(enabled=true)` before play. It switches capture to 160 ms, 960 px, lower-quality JPEG frames to reduce transfer cost; `screen_watch` now batches multiple frames into one request so the AI does not pay a full network round trip for each frame; call `set_game_mode(enabled=false)` afterward to restore normal quality and battery use. `game_touch` sends one or two simultaneous touch paths in one Android gesture, useful for joystick movement plus aim/attack. It is still not 60 FPS remote play: AI reasoning and network round trips dominate reaction time, and anti-cheat or custom controls may limit reliability.
+Game mode: call `set_game_mode(enabled=true)` before play. It switches capture to 120 ms, 960 px, lower-payload JPEG frames to reduce transfer cost; `screen_watch` now batches multiple frames into one request so the AI does not pay a full network round trip for each frame; call `set_game_mode(enabled=false)` afterward to restore normal quality and battery use. `game_touch` sends one or two simultaneous touch paths in one Android gesture, useful for joystick movement plus aim/attack. It is still not 60 FPS remote play: AI reasoning and network round trips dominate reaction time, and anti-cheat or custom controls may limit reliability.
 
 ## Local development
 
