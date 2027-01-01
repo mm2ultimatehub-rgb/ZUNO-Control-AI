@@ -362,7 +362,14 @@ export class DeviceBridge {
       const status = typeof statusMessage.status === "string" ? statusMessage.status : "";
       if (sessionId && status) {
         this.liveStreams.relayToViewer(sessionId, { type: "signal", payload: { type: "status", status } });
-        if (status === "closed" || status === "permission_denied" || status === "session_not_active") {
+        if ([
+          "closed",
+          "permission_denied",
+          "permission_missing",
+          "permission_prompt_unavailable",
+          "cancelled",
+          "session_not_active"
+        ].includes(status)) {
           this.closeLiveStreamSession(sessionId);
         }
       }
