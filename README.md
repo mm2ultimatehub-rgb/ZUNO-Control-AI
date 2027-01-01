@@ -25,10 +25,12 @@ Current development version: **0.9.6**.
 - Capture reuses source/output bitmaps and the JPEG output buffer between frames to reduce large per-frame allocations and garbage collection pressure.
 - `get_capture_stats` reports measured FPS, average frame-encode time, output size, throttled frames, oversized frames, and encode failures.
 - Game mode captures smaller frames and supports paired simultaneous touches for movement plus aim/attack controls.
+- `start_live_stream` opens a one-time browser viewer and requests Android's system screen-sharing approval before starting a WebRTC video session. The Android publisher uses `ScreenCapturerAndroid` and a hardware H.264 encoder factory, initially targeting 540p/15 fps.
+- `stop_live_stream` closes the peer and invalidates the viewer token. WebRTC is video preview only; existing Accessibility actions remain a separate control channel.
 
 ## Owner permissions and safety
 
-The owner must enable Android Accessibility and approve each screen-capture session. Microphone listening is tap-to-talk. ZUNO does not read password fields or editable values from the UI tree. It cannot silently grant Android permissions, bypass the package installer, or approve an installation. Game interaction is experimental. Capture intervals are targets, not guaranteed FPS. Current capture still returns JPEG observations over the authenticated device bridge; Joyride-style WebRTC/H.264 continuous video has not yet been integrated end-to-end. This build does not claim 30/60 FPS remote play; model/network latency and game anti-cheat still limit reaction speed.
+The owner must enable Android Accessibility and approve each screen-capture session. Microphone listening is tap-to-talk. ZUNO does not read password fields or editable values from the UI tree. It cannot silently grant Android permissions, bypass the package installer, or approve an installation. Game interaction is experimental. Capture intervals are targets, not guaranteed FPS. JPEG inspection remains available as a fallback. WebRTC signaling uses a short-lived, single-viewer token and the authenticated Android bridge. STUN is configured; some carrier networks and restrictive NATs need TURN and may not connect until it is configured. Physical-device/network testing is still required. This is not a 60 FPS remote-play guarantee; model/network latency and game anti-cheat still limit reaction speed.
 
 ## Build and run
 
