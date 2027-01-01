@@ -159,7 +159,9 @@ private fun ZunoControlScreen() {
     val connectionStatus by BridgeUiState.status.collectAsState()
     val captureStatus by BridgeUiState.captureStatus.collectAsState()
     val captureActive = captureStatus.startsWith("Ekran paylaşımı açık") ||
-        captureStatus == "Paylaşılan uygulama görünmüyor"
+        captureStatus == "Paylaşılan uygulama görünmüyor" ||
+        captureStatus.startsWith("Canlı aktarım") ||
+        captureStatus.startsWith("Canlı aktarım için")
 
     var serverBaseUrl by remember { mutableStateOf(loadSecureSetting(context, "server_url").ifBlank { DEFAULT_SERVER_BASE_URL }) }
     var serverHealthStatus by remember { mutableStateOf("Sunucu henüz kontrol edilmedi") }
