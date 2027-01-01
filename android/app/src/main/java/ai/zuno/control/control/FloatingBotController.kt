@@ -227,6 +227,93 @@ class FloatingBotController(private val service: AccessibilityService) {
             layoutParams = margin
         }
 
+    private var approvalView: LinearLayout? = null
+    private var approvalParams: WindowManager.LayoutParams? = null
+
+    /** Show an explicit one-action approval card beside the animated ZUNO bot. */
+    fun showApproval(label: String, onDecision: (Boolean) -> Unit) {
+        runCatching {
+            approvalView?.let { runCatching { windowManager.removeView(it) } }
+            val card = LinearLayout(service).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = GradientDrawable().apply {
+                    setColor(0xF0122023.toInt())
+                    cornerRadius = dp(20).toFloat()
+                    setStroke(dp(1), 0xFFA3F0F0.toInt())
+                }
+                alpha = 0f
+                scaleX = 0.96f
+                scaleY = 0.96f
+            }
+            val heading = TextView(service).apply {
+                text = "ZUNO · ONAY GEREKİYOR"
+                setTextColor(0xFFA3F0F0.toInt())
+                textSize = 12f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+            val message = TextView(service).apply {
+                text = label.take(150) + "\n\nBu işlemi yapmama izin veriyor musun?"
+                setTextColor(0xFFE6F2F2.toInt())
+                textSize = 14f
+                setPadding(0, dp(9), 0, dp(12))
+            }
+            val actions = LinearLayout(service).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val deny = actionButton("Reddet", 0xFF633535.toInt()) {
+                dismissApproval()
+                onDecision(false)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(6) }
+            }
+            val allow = actionButton("İzin ver", 0xFFA3F0F0.toInt()) {
+                dismissApproval()
+                onDecision(true)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(6) }
+            }
+            actions.addView(deny)
+            actions.addView(allow)
+            card.addView(heading)
+            card.addView(message)
+            card.addView(actions)
+            val display = service.resources.displayMetrics
+            val p = WindowManager.LayoutParams(
+                (display.widthPixels - dp(28)).coerceAtMost(dp(340)),
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = dp(92)
+            }
+            windowManager.addView(card, p)
+            approvalView = card
+            approvalParams = p
+            card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180L).start()
+            botFace.mode = BotFaceView.Mode.THINKING
+            botFace.invalidate()
+        }.onFailure {
+            BridgeUiState.update("Onay bildirimi açılamadı: " + (it.message ?: "overlay hatası"))
+            onDecision(false)
+        }
+    }
+
+    private fun dismissApproval() {
+        approvalView?.let { view ->
+            runCatching { view.animate().alpha(0f).setDuration(120L).withEndAction {
+                runCatching { windowManager.removeView(view) }
+            }.start() }
+        }
+        approvalView = null
+        approvalParams = null
+        botFace.mode = BotFaceView.Mode.IDLE
+    }
+
     private fun togglePanel() {
         if (expanded) hidePanel() else {
             val p = panelParams ?: return
@@ -388,6 +475,7 @@ class FloatingBotController(private val service: AccessibilityService) {
     fun destroy() {
         stopListening()
         hidePanel()
+        dismissApproval()
         runCatching { windowManager.removeView(botFace) }
     }
 
