@@ -306,7 +306,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
 
   registerTool(
     "set_game_mode",
-    "Switch ZUNO to a lower-latency game profile. Enables 160 ms screen capture at 960 px with a smaller JPEG payload; turn it off after gaming to restore normal quality and battery use.",
+    "Switch ZUNO to a lower-latency game profile. Enables 140 ms screen capture at 960 px with a smaller JPEG payload; turn it off after gaming to restore normal quality and battery use.",
     { enabled: z.boolean() }
   );
   registerTool(
