@@ -219,16 +219,16 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       if (!result.ok) {
         return { isError: true, content: [{ type: "text", text: result.error }] };
       }
-      const data = result.data && typeof result.data === "object"
-        ? result.data as {
+      const data = (result.data && typeof result.data === "object"
+        ? result.data
+        : {}) as {
             screen?: { data?: unknown; mimeType?: unknown; capturedAt?: unknown; activePackage?: unknown };
             uiTree?: unknown;
             stateChangedDuringInspection?: unknown;
             screenCapturedAt?: unknown;
             uiTreeCapturedAt?: unknown;
-          }
-        : null;
-      const screen = data?.screen;
+          };
+      const screen = data.screen;
       if (
         typeof screen?.data !== "string" ||
         screen.mimeType !== "image/jpeg"
