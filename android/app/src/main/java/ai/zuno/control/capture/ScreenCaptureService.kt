@@ -330,7 +330,6 @@ class ScreenCaptureService : Service() {
         }
         projection = null
 
-        frameOutput.reset()
         workerThread?.quitSafely()
         workerThread = null
         workerHandler = null
