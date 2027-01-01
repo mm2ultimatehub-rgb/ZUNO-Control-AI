@@ -20,6 +20,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import ai.zuno.control.BridgeUiState
+import ai.zuno.control.MainActivity
 import ai.zuno.control.capture.CaptureProfile
 import ai.zuno.control.capture.ScreenCaptureService
 import okhttp3.OkHttpClient
@@ -305,6 +306,33 @@ class ZunoAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
             return
         }
+        when (request.optString("type")) {
+            "stream_start" -> {
+                val sessionId = request.optString("session_id")
+                if (sessionId.isBlank()) return
+                val intent = Intent(this, MainActivity::class.java).apply {
+                    action = MainActivity.ACTION_START_LIVE_STREAM
+                    putExtra(MainActivity.EXTRA_STREAM_SESSION_ID, sessionId)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                startActivity(intent)
+                BridgeUiState.updateCapture("Canlı aktarım için Android onayı bekleniyor")
+                return
+            }
+            "stream_stop" -> {
+                ScreenCaptureService.stopLiveStream(request.optString("session_id"))
+                return
+            }
+            "stream_signal" -> {
+                val sessionId = request.optString("session_id")
+                val payload = request.optJSONObject("payload") ?: return
+                if (!ScreenCaptureService.acceptLiveStreamSignal(sessionId, payload)) {
+                    sendLiveStreamStatus(sessionId, "session_not_active")
+                }
+                return
+            }
+        }
+
         if (request.optString("type") != "request") return
 
         val id = request.optString("id")
@@ -1541,6 +1569,30 @@ class ZunoAccessibilityService : AccessibilityService() {
 
         fun isAllowAllAppsAccessEnabled(): Boolean =
             activeInstance?.isAllowAllAppsAccessEnabled() ?: false
+
+        fun sendLiveStreamSignal(sessionId: String, signal: JSONObject): Boolean {
+            if (sessionId.isBlank()) return false
+            val socket = activeInstance?.deviceSocket ?: return false
+            return socket.send(
+                JSONObject()
+                    .put("type", "stream_signal")
+                    .put("session_id", sessionId)
+                    .put("payload", signal)
+                    .toString()
+            )
+        }
+
+        fun sendLiveStreamStatus(sessionId: String, status: String): Boolean {
+            if (sessionId.isBlank()) return false
+            val socket = activeInstance?.deviceSocket ?: return false
+            return socket.send(
+                JSONObject()
+                    .put("type", "stream_status")
+                    .put("session_id", sessionId)
+                    .put("status", status.take(80))
+                    .toString()
+            )
+        }
 
         fun sendVoiceCommand(transcript: String): Boolean = sendUserCommand(transcript)
 
