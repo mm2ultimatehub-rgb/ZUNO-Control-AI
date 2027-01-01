@@ -72,7 +72,7 @@ export class DeviceBridge {
   });
   private readonly wsServer = new WebSocketServer({ noServer: true });
   private readonly viewerServer = new WebSocketServer({ noServer: true });
-  private readonly liveStreams = new LiveStreamSessions();
+  private readonly liveStreams = new LiveStreamSessions(60_000, 1);
   private readonly token: string;
   private readonly voiceCommands: VoiceCommand[] = [];
   private readonly screenActivities: ScreenActivity[] = [];
