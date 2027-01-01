@@ -113,10 +113,11 @@ export class DeviceBridge {
     }
     this.token = token;
 
-    this.viewerServer.on("connection", (viewer, _request, sessionId: string) => {
+    this.viewerServer.on("connection", (viewer, request) => {
+      const sessionId = new URL(request.url ?? "/", "http://localhost").searchParams.get("session_id") ?? "";
       viewer.on("message", (raw) => {
         if (viewer.readyState !== WebSocket.OPEN || !this.isPaired()) return;
-        if (raw.byteLength > 64 * 1024) {
+        if (Buffer.byteLength(raw.toString(), "utf8") > 64 * 1024) {
           viewer.close(1009, "Signal message too large");
           return;
         }
