@@ -2,10 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
-export function createZunoMcpServer(
-  bridge: DeviceBridge,
-  _allowedPackages: Set<string>
-): McpServer {
+export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   const server = new McpServer({ name: "zuno-control-ai", version: "0.6.0" });
 
   function registerTool(
