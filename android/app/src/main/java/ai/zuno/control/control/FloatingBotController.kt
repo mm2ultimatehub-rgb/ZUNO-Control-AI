@@ -142,11 +142,34 @@ class FloatingBotController(private val service: AccessibilityService) {
             textSize = 11f
             setPadding(0, dp(2), 0, dp(8))
         }
+        val consoleHeader = TextView(service).apply {
+            text = "CANLI KONSOL"
+            setTextColor(0xFFA3F0F0.toInt())
+            textSize = 9f
+            letterSpacing = 0.1f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val console = TextView(service).apply {
+            tag = "zuno_console"
+            text = BridgeUiState.console.value.takeLast(3).joinToString("\\n")
+            setTextColor(0xFFB8CCCC.toInt())
+            textSize = 9.5f
+            maxLines = 3
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            background = GradientDrawable().apply {
+                setColor(0xFF091315.toInt())
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), 0xFF243B3D.toInt())
+            }
+        }
         panel.addView(title)
         panel.addView(subtitle)
         panel.addView(state)
         panel.addView(connection)
         panel.addView(capture)
+        panel.addView(consoleHeader)
+        panel.addView(console, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(5) })
         panel.isFocusableInTouchMode = true
         val commandInput = EditText(service).apply {
             hint = "ZUNO'ya mesaj yaz…"
@@ -685,6 +708,8 @@ class FloatingBotController(private val service: AccessibilityService) {
         connection?.text = "MCP · " + BridgeUiState.status.value
         val capture = panel.findViewWithTag<TextView>("zuno_capture")
         capture?.text = "Ekran · " + BridgeUiState.captureStatus.value
+        val console = panel.findViewWithTag<TextView>("zuno_console")
+        console?.text = BridgeUiState.console.value.takeLast(3).joinToString("\n")
     }
 
     private fun hidePanel() {
@@ -802,6 +827,9 @@ class FloatingBotController(private val service: AccessibilityService) {
 
     private fun updatePanelState(message: String) {
         (panel.tag as? TextView)?.text = message
+        BridgeUiState.log("BOT", message)
+        panel.findViewWithTag<TextView>("zuno_console")?.text =
+            BridgeUiState.console.value.takeLast(3).joinToString("\n")
         botFace.invalidate()
     }
 
