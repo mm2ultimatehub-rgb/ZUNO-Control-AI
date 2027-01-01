@@ -21,7 +21,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,10 +38,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -136,6 +149,7 @@ private fun ZunoControlScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val connectionStatus by BridgeUiState.status.collectAsState()
     val captureStatus by BridgeUiState.captureStatus.collectAsState()
+    val consoleLines by BridgeUiState.console.collectAsState()
     val captureActive = captureStatus.startsWith("Ekran paylaşımı açık") ||
         captureStatus == "Paylaşılan uygulama görünmüyor"
 
@@ -200,47 +214,147 @@ private fun ZunoControlScreen() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("ZUNO", color = ZunoAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            Text("Control AI", color = ZunoText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Cihazını AI ile güvenli şekilde yönet.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                            Surface(
+                                color = Color(0xFF173638),
+                                shape = RoundedCornerShape(17.dp),
+                                border = BorderStroke(1.dp, Color(0xFF315456)),
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    ZunoBotOrb(Modifier.size(39.dp))
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text("ZUNO", color = ZunoAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                                Text("CONTROL AI", color = ZunoText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                         Surface(
-                            color = if (connectionStatus.contains("bağlı", ignoreCase = true)) Color(0xFF173B37) else ZunoSurface,
+                            color = if (connectionStatus.contains("bağlı", ignoreCase = true)) Color(0xFF173B37) else Color(0xFF172326),
                             shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, ZunoLine)
+                            border = BorderStroke(1.dp, if (connectionStatus.contains("bağlı", ignoreCase = true)) Color(0xFF356D61) else ZunoLine)
                         ) {
-                            Text(
-                                if (connectionStatus.contains("bağlı", ignoreCase = true)) "● Çevrimiçi" else "● Beklemede",
-                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                color = if (connectionStatus.contains("bağlı", ignoreCase = true)) ZunoAccent else ZunoMuted,
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                            Row(
+                                Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(Modifier.size(7.dp).background(
+                                    if (connectionStatus.contains("bağlı", ignoreCase = true)) Color(0xFF9DE7BC) else Color(0xFF789191),
+                                    RoundedCornerShape(50)
+                                ))
+                                Text(
+                                    if (connectionStatus.contains("bağlı", ignoreCase = true)) "Çevrimiçi" else "Beklemede",
+                                    color = if (connectionStatus.contains("bağlı", ignoreCase = true)) Color(0xFF9DE7BC) else ZunoMuted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
 
                     Surface(
-                        color = ZunoSurface,
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.dp, ZunoLine)
+                        color = Color(0xFF112023),
+                        shape = RoundedCornerShape(27.dp),
+                        border = BorderStroke(1.dp, Color(0xFF294547))
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            Modifier.fillMaxWidth().padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(15.dp)
                         ) {
-                            Surface(
-                                color = Color(0xFF1B3738),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.size(48.dp)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text("Z", color = ZunoAccent, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                ZunoBotOrb(Modifier.size(88.dp))
+                                Column(
+                                    Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text("KİŞİSEL AI ASİSTANIN", color = ZunoAccent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.25.sp)
+                                    Text("Merhaba, ben ZUNO.", color = ZunoText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        if (connectionStatus.contains("bağlı", ignoreCase = true)) "Telefonunla bağlantım hazır. Ne yapmamı istersin?"
+                                        else "Telefonunla bağlantı kurmaya hazırım.",
+                                        color = ZunoMuted,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                 }
                             }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("Yüzen ZUNO botu", color = ZunoText, fontWeight = FontWeight.SemiBold)
-                                Text("Ekranın kenarındaki küçük botu aç; mikrofonla konuş veya kontrol panelini kullan.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider(color = Color(0xFF294547))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                StatusMetric(
+                                    title = "MCP BAĞLANTISI",
+                                    value = if (connectionStatus.contains("bağlı", ignoreCase = true)) "Bağlı" else "Bekleniyor",
+                                    active = connectionStatus.contains("bağlı", ignoreCase = true),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatusMetric(
+                                    title = "CANLI EKRAN",
+                                    value = if (captureActive) "Paylaşılıyor" else "Kapalı",
+                                    active = captureActive,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        color = Color(0xFF101B1E),
+                        shape = RoundedCornerShape(23.dp),
+                        border = BorderStroke(1.dp, ZunoLine)
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(15.dp),
+                            verticalArrangement = Arrangement.spacedBy(11.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text("İŞLEM AKIŞI", color = ZunoAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                    Text("ZUNO'nun canlı sistem günlüğü", color = ZunoMuted, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Surface(color = Color(0xFF183B35), shape = RoundedCornerShape(50)) {
+                                    Row(
+                                        Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(Modifier.size(6.dp).background(Color(0xFF9DE7BC), RoundedCornerShape(50)))
+                                        Text("CANLI", color = Color(0xFF9DE7BC), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 76.dp, max = 148.dp)
+                                    .background(Color(0xFF081113), RoundedCornerShape(15.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                if (consoleLines.isEmpty()) {
+                                    Text("> Sistem günlüğü hazır.", color = ZunoMuted, style = MaterialTheme.typography.labelSmall)
+                                } else {
+                                    consoleLines.takeLast(5).forEach { line ->
+                                        Text(
+                                            line,
+                                            color = when {
+                                                line.contains("HATA", true) || line.contains("ERROR", true) -> Color(0xFFFFA0A0)
+                                                line.contains("BAŞARILI", true) || line.contains("SUCCESS", true) -> Color(0xFF9DE7BC)
+                                                else -> Color(0xFFBED1D1)
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 2
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -482,10 +596,110 @@ private fun ZunoControlScreen() {
 }
 
 @Composable
+private fun ZunoBotOrb(modifier: Modifier = Modifier) {
+    val motion = rememberInfiniteTransition(label = "zuno-orb")
+    val pulse by motion.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.035f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "zuno-orb-pulse"
+    )
+
+    Canvas(modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val radius = minOf(size.width, size.height) * 0.36f
+        drawCircle(Color(0xFF1B4143), radius = radius * 1.38f)
+        drawCircle(Color(0xFF2B6666), radius = radius * pulse * 1.12f)
+        drawCircle(Color(0xFFA3F0F0), radius = radius * pulse)
+        drawCircle(
+            Color(0xFF0B1214),
+            radius = radius * 0.105f,
+            center = Offset(cx - radius * 0.31f, cy - radius * 0.08f)
+        )
+        drawCircle(
+            Color(0xFF0B1214),
+            radius = radius * 0.105f,
+            center = Offset(cx + radius * 0.31f, cy - radius * 0.08f)
+        )
+        drawArc(
+            color = Color(0xFF0B1214),
+            startAngle = 18f,
+            sweepAngle = 144f,
+            useCenter = false,
+            topLeft = Offset(cx - radius * 0.22f, cy + radius * 0.02f),
+            size = Size(radius * 0.44f, radius * 0.35f),
+            style = Stroke(width = radius * 0.055f, cap = StrokeCap.Round)
+        )
+        drawCircle(
+            Color(0xFFE6FFFF),
+            radius = radius * 0.055f,
+            center = Offset(cx + radius * 0.96f, cy - radius * 0.72f)
+        )
+    }
+}
+
+@Composable
+private fun StatusMetric(
+    title: String,
+    value: String,
+    active: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = Color(0xFF0C1719),
+        shape = RoundedCornerShape(15.dp),
+        border = BorderStroke(1.dp, Color(0xFF263F41))
+    ) {
+        Column(
+            Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(title, color = ZunoMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier.size(7.dp).background(
+                        if (active) Color(0xFF9DE7BC) else Color(0xFF708989),
+                        RoundedCornerShape(50)
+                    )
+                )
+                Text(
+                    value,
+                    color = if (active) Color(0xFF9DE7BC) else ZunoText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SectionHeading(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, color = ZunoText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(subtitle, color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(34.dp)
+                .background(ZunoAccent, RoundedCornerShape(50))
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                title,
+                color = ZunoText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(subtitle, color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
