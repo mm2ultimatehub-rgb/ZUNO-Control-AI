@@ -191,7 +191,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
 
   server.tool(
     "inspect_screen",
-    "Get one fresh Android screen image and its current accessibility UI tree in a single device request. The tree omits password and editable-field contents. Prefer this instead of calling screen_read and get_ui_tree separately when both visual layout and exact controls are needed. Requires active, user-approved screen sharing.",
+    "Get one fresh Android screen image and its current accessibility UI tree in a single device request without blocking the Android UI thread. The tree omits password and editable-field contents. Prefer this instead of calling screen_read and get_ui_tree separately when both visual layout and exact controls are needed. If screen sharing has just started and no fresh frame exists yet, call screen_read once and retry. Requires active, user-approved screen sharing.",
     {},
     async () => {
       const result = await bridge.request("inspect_screen", {});
