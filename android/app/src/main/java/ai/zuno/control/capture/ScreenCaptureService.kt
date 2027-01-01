@@ -56,7 +56,7 @@ class ScreenCaptureService : Service() {
     private var lastFrameBytes = 0
     private var lastFrameAtMs = 0L
     private var averageEncodeMs = 0.0
-    private var released = false
+    @Volatile private var released = false
 
     override fun onCreate() {
         super.onCreate()
@@ -95,6 +95,7 @@ class ScreenCaptureService : Service() {
     }
 
     private fun startCapture(resultCode: Int, resultData: Intent) {
+        released = false
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -194,6 +195,7 @@ class ScreenCaptureService : Service() {
     }
 
     private fun processLatestImage(source: ImageReader) {
+        if (released) return
         var image: Image? = null
         val startedAtNs = SystemClock.elapsedRealtimeNanos()
 
@@ -262,6 +264,7 @@ class ScreenCaptureService : Service() {
                 return
             }
 
+            if (released) return
             val capturedAt = System.currentTimeMillis()
             latestCapturedFrame = CapturedFrame(
                 Base64.encodeToString(bytes, Base64.NO_WRAP),
