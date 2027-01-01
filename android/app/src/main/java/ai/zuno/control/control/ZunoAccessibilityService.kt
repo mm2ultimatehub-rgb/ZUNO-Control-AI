@@ -368,6 +368,7 @@ class ZunoAccessibilityService : AccessibilityService() {
 
     private fun executeAction(action: String, args: JSONObject): JSONObject {
         return when (action) {
+            "perform_actions" -> performActions(args)
             "set_game_mode" -> setGameMode(args.optBoolean("enabled", false))
             "game_touch" -> gameTouch(args)
             "get_ui_tree" -> success(readUiTree())
@@ -845,6 +846,72 @@ class ZunoAccessibilityService : AccessibilityService() {
             return failure("GESTURE_NOT_COMPLETED: Android did not confirm the swipe.")
         }
         return success(JSONObject().put("accepted", true).put("performed", true).put("verification_required", true))
+    }
+
+    /**
+     * Executes a short allowlisted action sequence in one device request.
+     * Actions are still individually validated by their existing handlers.
+     * The batch stops at the first failure or approval requirement.
+     */
+    private fun performActions(args: JSONObject): JSONObject {
+        val actions = args.optJSONArray("actions") ?: return failure("INVALID_ACTIONS")
+        if (actions.length() !in 1..4) {
+            return failure("INVALID_ACTION_COUNT: send between 1 and 4 actions per batch.")
+        }
+
+        val allowed = setOf("swipe", "long_press", "press_back", "type_text", "game_touch")
+        val results = JSONArray()
+        var completed = 0
+        var stoppedAt = -1
+        var stopError: String? = null
+
+        for (index in 0 until actions.length()) {
+            val item = actions.optJSONObject(index)
+            if (item == null) {
+                stoppedAt = index
+                stopError = "INVALID_ACTION_ITEM"
+                results.put(JSONObject().put("index", index).put("ok", false).put("error", stopError))
+                break
+            }
+
+            val action = item.optString("action")
+            if (action !in allowed) {
+                stoppedAt = index
+                stopError = "BATCH_ACTION_NOT_ALLOWED: $action"
+                results.put(JSONObject().put("index", index).put("action", action).put("ok", false).put("error", stopError))
+                break
+            }
+
+            val actionArgs = item.optJSONObject("args") ?: JSONObject()
+            val result = executeAction(action, actionArgs)
+            val ok = result.optBoolean("ok")
+            val entry = JSONObject()
+                .put("index", index)
+                .put("action", action)
+                .put("ok", ok)
+
+            if (ok) {
+                completed += 1
+                entry.put("data", result.opt("data") ?: JSONObject.NULL)
+            } else {
+                stoppedAt = index
+                stopError = result.optString("error", "ACTION_FAILED")
+                entry.put("error", stopError)
+            }
+            results.put(entry)
+
+            if (!ok) break
+        }
+
+        return success(
+            JSONObject()
+                .put("completed", completed)
+                .put("requested", actions.length())
+                .put("allSucceeded", completed == actions.length())
+                .put("stoppedAt", if (stoppedAt >= 0) stoppedAt else JSONObject.NULL)
+                .put("stopError", stopError ?: JSONObject.NULL)
+                .put("results", results)
+        )
     }
 
     private fun setGameMode(enabled: Boolean): JSONObject {
