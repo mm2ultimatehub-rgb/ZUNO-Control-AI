@@ -210,6 +210,50 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     }
   );
 
+  server.tool(
+    "inspect_screen",
+    "Capture one fresh Android screenshot and its accessibility UI tree in a single device round trip. Prefer this when both visual layout and exact labels/control metadata are needed. The result flags if the screen changed during inspection. Requires active, user-approved Android screen sharing.",
+    {},
+    async () => {
+      const result = await bridge.request("inspect_screen", {});
+      if (!result.ok) {
+        return { isError: true, content: [{ type: "text", text: result.error }] };
+      }
+      const data = result.data && typeof result.data === "object"
+        ? result.data as {
+            screen?: { data?: unknown; mimeType?: unknown; capturedAt?: unknown; activePackage?: unknown };
+            uiTree?: unknown;
+            stateChangedDuringInspection?: unknown;
+            screenCapturedAt?: unknown;
+            uiTreeCapturedAt?: unknown;
+          }
+        : null;
+      const screen = data?.screen;
+      if (
+        typeof screen?.data !== "string" ||
+        screen.mimeType !== "image/jpeg"
+      ) {
+        return { isError: true, content: [{ type: "text", text: "SCREEN_INSPECTION_IMAGE_MISSING" }] };
+      }
+      return {
+        content: [
+          { type: "image", data: screen.data, mimeType: "image/jpeg" },
+          {
+            type: "text",
+            text: JSON.stringify({
+              capturedAt: screen.capturedAt,
+              activePackage: screen.activePackage,
+              stateChangedDuringInspection: data.stateChangedDuringInspection,
+              screenCapturedAt: data.screenCapturedAt,
+              uiTreeCapturedAt: data.uiTreeCapturedAt,
+              uiTree: data.uiTree
+            })
+          }
+        ]
+      };
+    }
+  );
+
   registerTool(
     "screen_read",
     "Capture and return the newest available Android screen image. Call this whenever visual details are needed; call it again after navigation, scrolling, typing, or waiting for an animation. For a short sequence of rapidly changing screens, use screen_watch. Requires the user-approved Android screen-sharing session.",
