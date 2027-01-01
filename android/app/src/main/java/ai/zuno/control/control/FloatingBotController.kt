@@ -15,6 +15,8 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import android.graphics.PixelFormat
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -36,6 +38,7 @@ import kotlin.math.abs
 
 /** Small user-controlled bot overlay hosted by the enabled Accessibility service. */
 class FloatingBotController(private val service: AccessibilityService) {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val botFace = BotFaceView(service)
     private val panel = LinearLayout(service)
@@ -491,19 +494,21 @@ class FloatingBotController(private val service: AccessibilityService) {
         }
 
         card.postDelayed({
-            card.animate()
-                .alpha(0f)
-                .translationY(-dp(12).toFloat())
-                .setDuration(180L)
-                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
-                .withEndAction {
-                    if (approvalView === card) {
-                        runCatching { windowManager.removeView(card) }
-                        approvalView = null
+            if (approvalView === card) {
+                card.animate()
+                    .alpha(0f)
+                    .translationY(-dp(12).toFloat())
+                    .setDuration(180L)
+                    .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                    .withEndAction {
+                        if (approvalView === card) {
+                            runCatching { windowManager.removeView(card) }
+                            approvalView = null
+                        }
                     }
-                }
-                .start()
-            botFace.mode = BotFaceView.Mode.IDLE
+                    .start()
+                botFace.mode = BotFaceView.Mode.IDLE
+            }
         }, 420L)
     }
 
