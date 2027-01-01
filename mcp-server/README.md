@@ -35,7 +35,7 @@ Start screen sharing on the Android device before calling either screenshot tool
 
 For a typical APK task: search for the official publisher page, inspect the source and version, download its direct HTTPS APK link, poll `download_status`, then call `install_apk` and let the owner review the Android installer. Avoid third-party mirrors when an official source exists.
 
-Game control is experimental: screen observation and gestures can handle simple touch-based games, but real-time games, canvas-rendered controls, anti-cheat systems, and network latency can prevent reliable play.
+Game mode: call `set_game_mode(enabled=true)` before play. It switches capture to 160 ms, 960 px, lower-quality JPEG frames to reduce transfer cost; call `set_game_mode(enabled=false)` afterward to restore normal quality and battery use. `game_touch` sends one or two simultaneous touch paths in one Android gesture, useful for joystick movement plus aim/attack. It is still not 60 FPS remote play: AI reasoning and network round trips dominate reaction time, and anti-cheat or custom controls may limit reliability.
 
 ## Local development
 
