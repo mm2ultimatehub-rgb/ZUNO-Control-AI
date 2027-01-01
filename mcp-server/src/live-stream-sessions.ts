@@ -70,7 +70,7 @@ export class LiveStreamSessions {
     const viewer = this.sessions.get(sessionId)?.viewer;
     if (!viewer || viewer.readyState !== 1) return false;
     const message = JSON.stringify(payload);
-    if (Buffer.byteLength(message, "utf8") > 64 * 1024) return false;
+    if (typeof message !== "string" || Buffer.byteLength(message, "utf8") > 64 * 1024) return false;
     viewer.send(message);
     return true;
   }
