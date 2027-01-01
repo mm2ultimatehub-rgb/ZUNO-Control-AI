@@ -1,6 +1,5 @@
 package ai.zuno.control.control
 
-import android.app.AlertDialog
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
@@ -647,19 +646,19 @@ class ZunoAccessibilityService : AccessibilityService() {
         val approvedUntil = approvedHighImpactActions.remove(key)
         if (approvedUntil != null && approvedUntil >= now) return false
         if (pendingHighImpactApprovals.add(key)) {
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("ZUNO · İşlem onayı")
-                .setMessage("\"" + label.take(100) + "\" işlemi yüksek etkili olabilir. Bu işlemi bir kez gerçekleştirmeye izin veriyor musun?")
-                .setNegativeButton("İptal") { _, _ -> pendingHighImpactApprovals.remove(key) }
-                .setPositiveButton("Bir kez izin ver") { _, _ ->
-                    pendingHighImpactApprovals.remove(key)
+            floatingBot?.showApproval(label) { allowed ->
+                pendingHighImpactApprovals.remove(key)
+                if (allowed) {
                     approvedHighImpactActions[key] = System.currentTimeMillis() + 15_000L
-                    BridgeUiState.update("Tek seferlik işlem onayı verildi · işlemi yeniden dene")
+                    BridgeUiState.update("Tek seferlik izin verildi · işlemi yeniden dene")
+                } else {
+                    approvedHighImpactActions.remove(key)
+                    BridgeUiState.update("İşlem reddedildi · ZUNO devam etmeyecek")
                 }
-                .setOnCancelListener { pendingHighImpactApprovals.remove(key) }
-                .create()
-            dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-            dialog.show()
+            } ?: run {
+                pendingHighImpactApprovals.remove(key)
+                BridgeUiState.update("Onay merkezi hazır değil · işlem engellendi")
+            }
         }
         return true
     }
