@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.1" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.2" });
 
   function registerTool(
     name: string,
@@ -20,23 +20,18 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "google_search"].includes(name);
       const result = await bridge.request(name, args);
       if (!result.ok) {
-        if (isDeviceAction) {
-          const checked = await bridge.request("wait_for_screen", { timeout_ms: 500 });
-          return {
-            isError: true,
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: result.error,
-                verification: checked.ok ? checked.data : { error: checked.error },
-                next_step: name === "tap_at"
-                  ? "Refresh screen_read and get_ui_tree before deciding whether to retry."
-                  : "Use the returned fresh UI tree before choosing another action; do not reuse stale node IDs."
-              })
-            }]
-          };
-        }
-        return { isError: true, content: [{ type: "text", text: result.error }] };
+        const nextStep = name === "tap_at"
+          ? "Refresh screen_read and get_ui_tree before deciding whether to retry."
+          : isDeviceAction
+            ? "Inspect the returned error and refresh the screen before retrying; do not reuse stale node IDs."
+            : undefined;
+        return {
+          isError: true,
+          content: [{
+            type: "text",
+            text: nextStep ? JSON.stringify({ error: result.error, next_step: nextStep }) : result.error
+          }]
+        };
       }
 
       const actionData = result.data && typeof result.data === "object"
@@ -44,7 +39,9 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
         : null;
       let verification: unknown = null;
       if (isDeviceAction && actionData && (
-        actionData.performed === true || actionData.performed === false || name === "open_app"
+        actionData.verification_required === true ||
+        actionData.performed === false ||
+        name === "open_app"
       )) {
         const checked = await bridge.request("wait_for_screen", { timeout_ms: 500 });
         verification = checked.ok ? checked.data : { error: checked.error };
@@ -93,6 +90,39 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       return { content: [{ type: "text", text: JSON.stringify(result.data) }] };
     });
   }
+
+  const batchActionNames = [
+    "tap", "tap_at", "swipe", "long_press", "type_text",
+    "press_back", "open_app", "open_url", "google_search",
+    "set_game_mode", "game_touch"
+  ] as const;
+
+  server.tool(
+    "batch_actions",
+    "Run one to four ordinary Android actions sequentially in a single device round trip. Use only when the next actions are already known and do not require inspecting the screen between steps. Stops at the first failure and returns each step result. Existing Android permission checks, password-field blocking, stale-screen protections, and high-impact confirmation prompts still apply.",
+    {
+      actions: z.array(z.object({
+        action: z.enum(batchActionNames),
+        args: z.record(z.string(), z.unknown()).default({})
+      })).min(1).max(4)
+    },
+    async (rawArgs) => {
+      const args = rawArgs as {
+        actions: Array<{ action: typeof batchActionNames[number]; args: Record<string, unknown> }>;
+      };
+      const result = await bridge.request("batch_actions", { actions: args.actions });
+      if (!result.ok) {
+        return { isError: true, content: [{ type: "text", text: result.error }] };
+      }
+      const data = result.data && typeof result.data === "object"
+        ? result.data as Record<string, unknown>
+        : {};
+      return {
+        isError: typeof data.stopError === "string",
+        content: [{ type: "text", text: JSON.stringify(data) }]
+      };
+    }
+  );
 
   server.tool(
     "web_search",
