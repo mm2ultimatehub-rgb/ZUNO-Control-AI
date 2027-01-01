@@ -158,6 +158,7 @@ export class DeviceBridge {
           this.lastHeartbeatAt = null;
         }
         this.failPending("DEVICE_DISCONNECTED");
+        this.liveStreams.closeAll();
         process.stderr.write("[ZUNO] Android device disconnected.\n");
       });
       socket.on("error", () => {
