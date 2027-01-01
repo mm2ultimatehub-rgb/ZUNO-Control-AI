@@ -5,6 +5,7 @@ This checklist is for development verification. A CI build does not replace test
 ## Automated checks
 
 - [ ] MCP server TypeScript compile
+- [ ] Android unit tests for capture profile selection
 - [ ] Android debug APK assembly with JDK 17 and Android SDK 35
 - [ ] Keep the uploaded APK associated with the exact source commit
 
@@ -24,6 +25,8 @@ This checklist is for development verification. A CI build does not replace test
 - [ ] Verify a password field cannot be used by type_text.
 - [ ] Verify obvious high-impact action labels are blocked from remote tap.
 - [ ] Start MediaProjection, approve Android's prompt, call screen_read, and check that an image is returned.
+- [ ] Switch between balanced, responsive, and game profiles; verify get_capture_stats reflects the selected profile.
+- [ ] Benchmark actual measured FPS, average encode time, and frame size on a physical device; do not assume target intervals equal delivered FPS.
 - [ ] Call screen_watch with 3 frames and verify timestamps are unique and increase in capture order.
 - [ ] Verify duplicate or delayed frames are skipped and partial observations include an explanation.
 - [ ] Deny MediaProjection and verify screen_read returns SCREEN_CAPTURE_NOT_ACTIVE.
