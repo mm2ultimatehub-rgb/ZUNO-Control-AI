@@ -182,6 +182,23 @@ class FloatingBotController(private val service: AccessibilityService) {
             addView(sendButton)
         }
         panel.addView(commandRow)
+        panel.addView(actionButton(
+            if (ZunoAccessibilityService.isAllowAllAppsAccessEnabled()) "✓ Her şeye izin ver · AÇIK"
+            else "Her şeye izin ver · KAPALI",
+            if (ZunoAccessibilityService.isAllowAllAppsAccessEnabled()) 0xFFA3F0F0.toInt() else 0xFF294447.toInt()
+        ) {
+            val enabled = !ZunoAccessibilityService.isAllowAllAppsAccessEnabled()
+            if (ZunoAccessibilityService.setAllowAllAppsAccess(enabled)) {
+                updatePanelState(
+                    if (enabled) "Otomatik uygulama erişimi açık · hassas işlemler ve Android izinleri yine sorulur"
+                    else "Otomatik erişim kapalı · uygulama bazlı izinler yeniden sorulur"
+                )
+                buildPanel()
+                if (!expanded) showPanel()
+            } else {
+                updatePanelState("Önce ZUNO erişilebilirlik servisini etkinleştir")
+            }
+        })
         panel.addView(actionButton("Mikrofona dokun · konuş", 0xFFA3F0F0.toInt()) {
             if (listening) stopListening() else startListening()
         })
