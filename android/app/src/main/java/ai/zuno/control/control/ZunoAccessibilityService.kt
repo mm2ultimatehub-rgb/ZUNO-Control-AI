@@ -515,7 +515,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         }
         if (!foregroundPackage.isNullOrBlank() &&
             foregroundPackage != this.packageName &&
-            action !in setOf("list_apps", "open_app")
+            action !in setOf("list_apps", "open_app", "open_app_settings")
         ) {
             val expiresAt = approvedAppSessions[foregroundPackage]
             if (expiresAt == null || expiresAt <= System.currentTimeMillis()) {
