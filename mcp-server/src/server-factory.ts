@@ -239,12 +239,12 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     "screen_watch",
     "Observe a short sequence of fresh Android screen frames using one device round trip. The phone collects 2–4 frames locally in the background and returns them together, reducing per-frame network and AI-tool overhead. This is a bounded frame burst, not continuous video. Requires active, user-approved Android screen sharing.",
     {
-      frames: z.number().int().min(2).max(4).default(3),
+      frames: z.number().int().min(2).max(4).default(2),
       interval_ms: z.number().int().min(80).max(1200).default(160)
     },
     async (rawArgs) => {
       const args = rawArgs as { frames?: number; interval_ms?: number };
-      const count = Math.min(4, Math.max(2, args.frames ?? 3));
+      const count = Math.min(4, Math.max(2, args.frames ?? 2));
       const interval = Math.min(1200, Math.max(80, args.interval_ms ?? 160));
       const result = await bridge.request("screen_burst", {
         frames: count,
