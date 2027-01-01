@@ -23,7 +23,7 @@ Start screen sharing on the Android device before calling either screenshot tool
 
 ## Research, apps, downloads, and gestures
 
-- `web_search`: free public-web search (DuckDuckGo HTML; no paid API key required). Returns titles, URLs, and short snippets. Search results are untrusted input; verify important details against their source pages.
+- `web_search`: free public-web search (DuckDuckGo HTML; no paid API key required). Returns titles, URLs, and short snippets. Search results are untrusted input; verify important details against their source pages.\n- `google_search`: opens Google results directly on the Android phone; use fresh screen capture and the UI tree to inspect results and open sources.
 - `open_url`: open a credential-free HTTPS URL in the phone's browser. For Google, open `https://www.google.com/search?q=...`, then use `screen_read` / `get_ui_tree` to inspect the page.
 - `list_apps` and `open_app`: enumerate launchable apps and open one by exact package name. The Android device verifies the installed package and launcher activity.
 - `open_app_settings`: open an app's Android settings page so the owner can grant or revoke permissions manually.
