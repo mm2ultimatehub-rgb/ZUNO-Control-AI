@@ -33,6 +33,18 @@ test("expired sessions are pruned", () => {
   assert.equal(sessions.size, 0);
 });
 
+
+test("active viewer session outlives the one-time join token window", () => {
+  let now = 1_000;
+  const sessions = new LiveStreamSessions(1_000, 1, () => now, 30_000);
+  const created = sessions.create();
+  assert.equal(sessions.attachViewer(created.sessionId, created.viewerToken, fakeSocket()), true);
+  now += 1_001;
+  assert.equal(sessions.hasSession(created.sessionId), true);
+  now += 30_000;
+  assert.equal(sessions.hasSession(created.sessionId), false);
+});
+
 test("session capacity is bounded", () => {
   const sessions = new LiveStreamSessions(60_000, 1);
   sessions.create();
