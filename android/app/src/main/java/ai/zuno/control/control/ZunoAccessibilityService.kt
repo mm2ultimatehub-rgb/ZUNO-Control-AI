@@ -368,8 +368,86 @@ class ZunoAccessibilityService : AccessibilityService() {
         )
     }
 
+    /**
+     * Execute a short, pre-planned sequence in one phone round trip.
+     * Every step passes through the existing action handlers, preserving
+     * stale-screen checks, password-field blocking, and one-shot approvals.
+     * The batch stops at the first failure so later steps never use unknown UI state.
+     */
+    private fun batchActions(args: JSONObject): JSONObject {
+        val steps = args.optJSONArray("actions") ?: return failure("INVALID_BATCH_ACTIONS")
+        if (steps.length() !in 1..4) {
+            return failure("INVALID_BATCH_SIZE: send between one and four actions.")
+        }
+
+        val allowedActions = setOf(
+            "tap", "tap_at", "swipe", "long_press", "type_text",
+            "press_back", "open_app", "open_app_settings", "open_url",
+            "google_search", "set_game_mode", "game_touch"
+        )
+        val prepared = mutableListOf<Pair<String, JSONObject>>()
+        for (index in 0 until steps.length()) {
+            val step = steps.optJSONObject(index)
+                ?: return failure("INVALID_BATCH_STEP:$index")
+            val actionName = step.optString("action")
+            if (actionName !in allowedActions) {
+                return failure("BATCH_ACTION_NOT_ALLOWED:$actionName")
+            }
+            prepared.add(actionName to (step.optJSONObject("args") ?: JSONObject()))
+        }
+
+        val results = JSONArray()
+        var completed = 0
+        val startedAt = System.currentTimeMillis()
+        for ((index, step) in prepared.withIndex()) {
+            val actionName = step.first
+            val stepStartedAt = System.currentTimeMillis()
+            val result = try {
+                executeAction(actionName, step.second)
+            } catch (error: Exception) {
+                failure(error.message ?: "BATCH_STEP_FAILED")
+            }
+            val elapsedMs = System.currentTimeMillis() - stepStartedAt
+            val entry = JSONObject()
+                .put("index", index)
+                .put("action", actionName)
+                .put("ok", result.optBoolean("ok"))
+                .put("elapsedMs", elapsedMs)
+
+            if (result.optBoolean("ok")) {
+                completed += 1
+                entry.put("data", result.opt("data") ?: JSONObject.NULL)
+            } else {
+                val error = result.optString("error", "BATCH_STEP_FAILED")
+                entry.put("error", error)
+                results.put(entry)
+                return success(
+                    JSONObject()
+                        .put("completed", completed)
+                        .put("total", prepared.size)
+                        .put("complete", false)
+                        .put("stoppedAt", index)
+                        .put("stopError", error)
+                        .put("elapsedMs", System.currentTimeMillis() - startedAt)
+                        .put("results", results)
+                )
+            }
+            results.put(entry)
+        }
+
+        return success(
+            JSONObject()
+                .put("completed", completed)
+                .put("total", prepared.size)
+                .put("complete", true)
+                .put("elapsedMs", System.currentTimeMillis() - startedAt)
+                .put("results", results)
+        )
+    }
+
     private fun executeAction(action: String, args: JSONObject): JSONObject {
         return when (action) {
+            "batch_actions" -> batchActions(args)
             "set_game_mode" -> setGameMode(args.optBoolean("enabled", false))
             "game_touch" -> gameTouch(args)
             "get_ui_tree" -> success(readUiTree())
@@ -657,10 +735,11 @@ class ZunoAccessibilityService : AccessibilityService() {
         val currentRoot = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
         if (
             System.currentTimeMillis() - lastSnapshotAt > NODE_TTL_MS ||
-            currentRoot.packageName?.toString() != lastSnapshotPackage
+            currentRoot.packageName?.toString() != lastSnapshotPackage ||
+            lastScreenActivityAt > lastSnapshotAt
         ) {
             nodeCache.clear()
-            return failure("STALE_NODE_ID: request get_ui_tree again.")
+            return failure("STALE_NODE_ID: the screen changed or the UI tree expired; request get_ui_tree again.")
         }
         val node = nodeCache[id] ?: return failure("STALE_NODE_ID: request get_ui_tree again.")
         if (!node.refresh()) {
