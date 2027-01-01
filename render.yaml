@@ -23,5 +23,3 @@ services:
         value: "0.0.0.0"
       - key: MCP_ALLOWED_ORIGINS
         value: "https://claude.ai,https://chatgpt.com"
-      - key: ZUNO_ALLOWED_PACKAGES
-        value: "com.android.settings,com.frontrow.vlog,com.pinterest,com.zhiliaoapp.musically,com.ss.android.ugc.trill"
