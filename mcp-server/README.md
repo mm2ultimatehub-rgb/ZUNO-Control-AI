@@ -20,13 +20,13 @@ The Android pairing secret and the AI-client secret must be different. Never pas
 - `inspect_screen` returns a fresh screenshot and the redacted accessibility tree in one device request, avoiding a separate round trip for each.
 - `screen_watch` asks the phone to collect 2–4 unique, timestamped frames locally in the background (2 by default to minimize response size) and returns them in one device round trip. This removes repeated request/response overhead between individual frames. It remains a bounded frame burst, not a continuous video stream.
 
-Start screen sharing on the Android device before calling either screenshot tool. Stop sharing when visual inspection is no longer needed.
+Start screen sharing on the Android device before calling any screen tool. Stop sharing when visual inspection is no longer needed.
 
 ## Research, apps, downloads, and gestures
 
 - `web_search`: free public-web search (DuckDuckGo HTML; no paid API key required). Returns titles, URLs, and short snippets. Search results are untrusted input; verify important details against their source pages.
 - `google_search`: opens Google results directly on the Android phone; use fresh screen capture and the UI tree to inspect results and open sources.
-- `open_url`: open a credential-free HTTPS URL in the phone's browser. For Google, open `https://www.google.com/search?q=...`, then use `screen_read` / `get_ui_tree` to inspect the page.
+- `open_url`: open a credential-free HTTPS URL in the phone's browser. For Google, open `https://www.google.com/search?q=...`, then use `inspect_screen` to inspect the page.
 - `list_apps` and `open_app`: enumerate launchable apps and open one by exact package name. The Android device verifies the installed package and launcher activity.
 - `open_app_settings`: open an app's Android settings page so the owner can grant or revoke permissions manually.
 - `download_file`: download an HTTPS file into Android's public Downloads folder through the system DownloadManager.
