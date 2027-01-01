@@ -41,6 +41,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import ai.zuno.control.capture.ScreenCaptureService
 import ai.zuno.control.control.ZunoAccessibilityService
 
@@ -123,6 +124,10 @@ class MainActivity : ComponentActivity() {
 
     fun requestLiveStream(sessionId: String) {
         if (sessionId.isBlank()) return
+        if (cancelledLiveStreamSessions.remove(sessionId)) {
+            ZunoAccessibilityService.sendLiveStreamStatus(sessionId, "cancelled")
+            return
+        }
         pendingLiveStreamSessionId = sessionId
         launchScreenCapturePrompt()
     }
@@ -159,12 +164,20 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         @Volatile private var activeInstance: MainActivity? = null
+        private val cancelledLiveStreamSessions = ConcurrentHashMap.newKeySet<String>()
 
         fun cancelPendingLiveStream(sessionId: String) {
-            val activity = activeInstance ?: return
-            if (activity.pendingLiveStreamSessionId == sessionId) {
+            if (sessionId.isBlank()) return
+            val activity = activeInstance
+            if (activity != null && activity.pendingLiveStreamSessionId == sessionId) {
                 activity.pendingLiveStreamSessionId = null
                 activity.cancelledLiveStreamSessionId = sessionId
+                return
+            }
+            cancelledLiveStreamSessions.add(sessionId)
+            if (cancelledLiveStreamSessions.size > 8) {
+                val iterator = cancelledLiveStreamSessions.iterator()
+                if (iterator.hasNext()) cancelledLiveStreamSessions.remove(iterator.next())
             }
         }
 
