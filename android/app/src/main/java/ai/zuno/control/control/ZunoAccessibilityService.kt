@@ -358,11 +358,15 @@ class ZunoAccessibilityService : AccessibilityService() {
                     val timeout = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
                     val quiet = args.optLong("quiet_ms", 220L).coerceIn(120L, 1000L)
                     val poll = args.optLong("poll_ms", 50L).coerceIn(40L, 200L)
-                    scheduleStableScreenResponse(timeout, quiet, poll, actionTask)
+                    scheduleStableScreenResponse(timeout, quiet, poll) {
+                        dispatchActionTaskWhenIdle(actionTask)
+                    }
                 }
                 "screen_read" -> {
                     val timeout = if (gameModeEnabled) GAME_SCREEN_READ_WAIT_MS else SCREEN_READ_WAIT_MS
-                    scheduleScreenReadResponse(timeout, actionTask)
+                    scheduleScreenReadResponse(timeout) {
+                        dispatchActionTaskWhenIdle(actionTask)
+                    }
                 }
                 "screen_burst" -> {
                     // Frame collection stays off the UI thread; the request is still ordered after a batch.
@@ -385,7 +389,7 @@ class ZunoAccessibilityService : AccessibilityService() {
                         if (socket === deviceSocket) socket.send(response.toString())
                     }, "ZunoScreenBurst").start()
                 }
-                else -> mainHandler.post { actionTask() }
+                else -> mainHandler.post { dispatchActionTaskWhenIdle(actionTask) }
             }
         }
         dispatchOrQueueDuringBatch(socket, id, dispatchRequest)
@@ -413,6 +417,25 @@ class ZunoAccessibilityService : AccessibilityService() {
         }
         if (queueFull) {
             sendSocketError(socket, requestId, "DEVICE_BUSY: too many requests are waiting behind a batch.")
+        }
+    }
+
+    /**
+     * A delayed screen callback may have been scheduled just before a batch began.
+     * Recheck under the same lock used to start/finish batches so it cannot run in
+     * the middle of a multi-step sequence.
+     */
+    private fun dispatchActionTaskWhenIdle(action: () -> Unit) {
+        val dispatched = synchronized(requestDispatchLock) {
+            if (batchInProgress.get()) {
+                false
+            } else {
+                action()
+                true
+            }
+        }
+        if (!dispatched) {
+            mainHandler.postDelayed({ dispatchActionTaskWhenIdle(action) }, ACTION_QUEUE_POLL_MS)
         }
     }
 
@@ -1463,6 +1486,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         private const val GAME_SCREEN_READ_WAIT_MS = 250L
         private const val SCREEN_READ_POLL_MS = 35L
         private const val MAX_DEFERRED_DEVICE_REQUESTS = 32
+        private const val ACTION_QUEUE_POLL_MS = 40L
         private val HIGH_IMPACT_LABEL = Regex(
             "\\b(send|publish|purchase|buy|pay|payment|transfer|delete|remove|erase|wipe|factory reset|reset device|submit|place order|cancel subscription|log out|sign out|revoke access|disable account|gönder|göndər|paylaş|paylas|satın al|satın al|öde|ödə|ödeme|ödəniş|köçür|sil|kaldır|qaldır|temizle|təmizlə|sıfırla|sifirla|sıfırla|fabrika ayarları|zavod ayarları|yayınla|dərc et|sifariş et|sipariş ver|aboneliği iptal et|abunəliyi ləğv et|çıkış yap|çıxış|erişimi iptal et|girişi ləğv et|hesabı devre dışı bırak|hesabı bağla|отправить|опубликовать|купить|оплатить|перевод|удалить|стереть|сброс|заводские настройки|отменить подписку|выйти|отключить аккаунт)\\b",
             RegexOption.IGNORE_CASE
