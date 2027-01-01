@@ -244,6 +244,7 @@ class FloatingBotController(private val service: AccessibilityService) {
     private var approvalView: LinearLayout? = null
     private var approvalTimeout: Runnable? = null
     private var approvalCountdown: ValueAnimator? = null
+    private val approvalSprings = mutableListOf<SpringAnimation>()
     private var approvalCallback: ((Boolean) -> Unit)? = null
     private var approvalResolved = false
 
@@ -396,27 +397,26 @@ class FloatingBotController(private val service: AccessibilityService) {
                 .setDuration(170L)
                 .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
                 .start()
-            SpringAnimation(card, DynamicAnimation.TRANSLATION_Y).apply {
+            approvalSprings.clear()
+            approvalSprings += SpringAnimation(card, DynamicAnimation.TRANSLATION_Y).apply {
                 spring = SpringForce(0f).apply {
                     stiffness = 620f
                     dampingRatio = 0.78f
                 }
-                start()
             }
-            SpringAnimation(card, DynamicAnimation.SCALE_X).apply {
+            approvalSprings += SpringAnimation(card, DynamicAnimation.SCALE_X).apply {
                 spring = SpringForce(1f).apply {
                     stiffness = 620f
                     dampingRatio = 0.82f
                 }
-                start()
             }
-            SpringAnimation(card, DynamicAnimation.SCALE_Y).apply {
+            approvalSprings += SpringAnimation(card, DynamicAnimation.SCALE_Y).apply {
                 spring = SpringForce(1f).apply {
                     stiffness = 620f
                     dampingRatio = 0.82f
                 }
-                start()
             }
+            approvalSprings.forEach { it.start() }
 
             botFace.mode = BotFaceView.Mode.THINKING
             botFace.invalidate()
@@ -512,6 +512,8 @@ class FloatingBotController(private val service: AccessibilityService) {
                         if (approvalView === card) {
                             runCatching { windowManager.removeView(card) }
                             approvalView = null
+                            approvalSprings.forEach { it.cancel() }
+                            approvalSprings.clear()
                         }
                     }
                     .start()
@@ -525,6 +527,8 @@ class FloatingBotController(private val service: AccessibilityService) {
         approvalTimeout = null
         approvalCountdown?.cancel()
         approvalCountdown = null
+        approvalSprings.forEach { it.cancel() }
+        approvalSprings.clear()
         approvalView?.let { view ->
             view.animate().cancel()
             runCatching { windowManager.removeView(view) }
