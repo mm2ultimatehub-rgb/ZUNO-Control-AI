@@ -50,8 +50,8 @@ test("offer and ICE messages are buffered until the browser viewer joins", () =>
   viewer.send = ((value: string) => { sent.push(value); }) as WebSocket["send"];
   assert.equal(sessions.attachViewer(created.sessionId, created.viewerToken, viewer), true);
   assert.equal(sent.length, 2);
-  assert.match(sent[0], /offer-sdp/);
-  assert.match(sent[1], /candidate/);
+  assert.match(sent[0] ?? "", /offer-sdp/);
+  assert.match(sent[1] ?? "", /candidate/);
 });
 
 test("relay rejects oversized payloads and sends bounded messages", () => {
