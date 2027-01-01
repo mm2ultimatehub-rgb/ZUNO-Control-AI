@@ -307,9 +307,63 @@ class ZunoAccessibilityService : AccessibilityService() {
         if (action == "wait_for_screen") {
             val timeout = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
             scheduleStableScreenResponse(timeout, actionTask)
+        } else if (action == "screen_burst") {
+            // Collect frames away from the main thread so capture never blocks UI or gestures.
+            Thread({
+                val response = try {
+                    val result = captureScreenBurst(args)
+                    JSONObject()
+                        .put("type", "response")
+                        .put("id", id)
+                        .put("ok", result.optBoolean("ok"))
+                        .put("data", result.opt("data") ?: JSONObject.NULL)
+                        .put("error", result.opt("error") ?: JSONObject.NULL)
+                } catch (error: Exception) {
+                    JSONObject()
+                        .put("type", "response")
+                        .put("id", id)
+                        .put("ok", false)
+                        .put("error", error.message ?: "SCREEN_BURST_FAILED")
+                }
+                if (socket === deviceSocket) socket.send(response.toString())
+            }, "ZunoScreenBurst").start()
         } else {
             mainHandler.post { actionTask() }
         }
+    }
+
+    private fun captureScreenBurst(args: JSONObject): JSONObject {
+        val requested = args.optInt("frames", 3).coerceIn(2, 4)
+        val intervalMs = args.optLong("interval_ms", 160L).coerceIn(80L, 1200L)
+        val frames = JSONArray()
+        var previousAt = -1L
+        val deadline = System.currentTimeMillis() + (requested * (intervalMs + 400L))
+        while (frames.length() < requested && System.currentTimeMillis() < deadline) {
+            val current = ScreenCaptureService.latestFrame()
+            if (current != null && current.second > previousAt) {
+                val age = System.currentTimeMillis() - current.second
+                if (age in 0..2_500L) {
+                    frames.put(
+                        JSONObject()
+                            .put("mimeType", "image/jpeg")
+                            .put("data", current.first)
+                            .put("capturedAt", current.second)
+                    )
+                    previousAt = current.second
+                }
+            }
+            if (frames.length() < requested) Thread.sleep(25L)
+        }
+        if (frames.length() == 0) {
+            return failure("SCREEN_CAPTURE_NOT_ACTIVE: start Android screen sharing and approve the system prompt first.")
+        }
+        return success(
+            JSONObject()
+                .put("frames", frames)
+                .put("requested", requested)
+                .put("received", frames.length())
+                .put("intervalMs", intervalMs)
+        )
     }
 
     private fun executeAction(action: String, args: JSONObject): JSONObject {

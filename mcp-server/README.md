@@ -17,7 +17,7 @@ The Android pairing secret and the AI-client secret must be different. Never pas
 
 - `device_status` reports whether the Android WebSocket is connected and whether its 15-second heartbeat is recent.
 - `screen_read` returns the newest available screenshot from an Android screen-sharing session approved by the device owner.
-- `screen_watch` returns a bounded burst of 2–4 unique, timestamped screenshots. It retries briefly for a new frame and reports partial results when capture pauses. It is not a continuous video stream.
+- `screen_watch` asks the phone to collect 2–4 unique, timestamped frames locally in the background and returns them in one device round trip. This removes repeated request/response overhead between individual frames. It remains a bounded frame burst, not a continuous video stream.
 
 Start screen sharing on the Android device before calling either screenshot tool. Stop sharing when visual inspection is no longer needed.
 
@@ -35,7 +35,7 @@ Start screen sharing on the Android device before calling either screenshot tool
 
 For a typical APK task: search for the official publisher page, inspect the source and version, download its direct HTTPS APK link, poll `download_status`, then call `install_apk` and let the owner review the Android installer. Avoid third-party mirrors when an official source exists.
 
-Game mode: call `set_game_mode(enabled=true)` before play. It switches capture to 160 ms, 960 px, lower-quality JPEG frames to reduce transfer cost; call `set_game_mode(enabled=false)` afterward to restore normal quality and battery use. `game_touch` sends one or two simultaneous touch paths in one Android gesture, useful for joystick movement plus aim/attack. It is still not 60 FPS remote play: AI reasoning and network round trips dominate reaction time, and anti-cheat or custom controls may limit reliability.
+Game mode: call `set_game_mode(enabled=true)` before play. It switches capture to 160 ms, 960 px, lower-quality JPEG frames to reduce transfer cost; `screen_watch` now batches multiple frames into one request so the AI does not pay a full network round trip for each frame; call `set_game_mode(enabled=false)` afterward to restore normal quality and battery use. `game_touch` sends one or two simultaneous touch paths in one Android gesture, useful for joystick movement plus aim/attack. It is still not 60 FPS remote play: AI reasoning and network round trips dominate reaction time, and anti-cheat or custom controls may limit reliability.
 
 ## Local development
 
