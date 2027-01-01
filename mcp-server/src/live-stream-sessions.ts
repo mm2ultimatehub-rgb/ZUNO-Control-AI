@@ -94,6 +94,11 @@ export class LiveStreamSessions {
     return this.sessions.has(sessionId);
   }
 
+  isViewerAttached(sessionId: string): boolean {
+    this.prune();
+    return this.sessions.get(sessionId)?.viewerClaimed === true;
+  }
+
   close(sessionId: string): void {
     const session = this.sessions.get(sessionId);
     if (!session) return;
