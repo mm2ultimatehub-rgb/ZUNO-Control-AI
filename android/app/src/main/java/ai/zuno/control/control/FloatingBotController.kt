@@ -313,7 +313,7 @@ class FloatingBotController(private val service: AccessibilityService) {
                 text = "Yanıt bekleniyor · 20 sn"
                 setTextColor(0xFFA3F0F0.toInt())
                 textSize = 11f
-                setTypeface(typeface, android.graphics.Typeface.MEDIUM)
+                setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL))
                 setPadding(0, 0, 0, dp(6))
             }
             card.addView(countdownLabel)
@@ -453,12 +453,23 @@ class FloatingBotController(private val service: AccessibilityService) {
             return
         }
 
-        card.findViewWithTag<TextView>("zuno_approval_result")?.text = resultText
         val message = card.getChildAt(1) as? TextView
         message?.text = when {
             allowed -> "Tamamdır! Onayını aldım."
             resultText.startsWith("Süre doldu") -> "Yanıt gelmediği için bu işlem durduruldu."
             else -> "Bu işlemi gerçekleştirmeyeceğim."
+        }
+        (card.getChildAt(3) as? TextView)?.apply {
+            text = resultText
+            setTextColor(if (allowed) 0xFF9DE7BC.toInt() else 0xFFFFA4A4.toInt())
+        }
+        val progressTrack = card.getChildAt(4) as? android.widget.FrameLayout
+        (progressTrack?.getChildAt(0))?.apply {
+            scaleX = if (allowed) 1f else 0f
+            background = GradientDrawable().apply {
+                setColor(if (allowed) 0xFF9DE7BC.toInt() else 0xFFFFA4A4.toInt())
+                cornerRadius = dp(4).toFloat()
+            }
         }
         val header = card.getChildAt(0) as? LinearLayout
         (header?.getChildAt(1) as? LinearLayout)?.let { column ->
