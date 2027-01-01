@@ -4,6 +4,10 @@ import android.app.AlertDialog
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.app.DownloadManager
+import android.os.Environment
+import android.provider.Settings
+import android.webkit.URLUtil
 import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
@@ -298,6 +302,12 @@ class ZunoAccessibilityService : AccessibilityService() {
     private fun executeAction(action: String, args: JSONObject): JSONObject {
         return when (action) {
             "get_ui_tree" -> success(readUiTree())
+            "list_apps" -> listApps()
+            "open_url" -> openUrl(args.optString("url"))
+            "download_file" -> downloadFile(args)
+            "download_status" -> downloadStatus(args.optLong("download_id", -1L))
+            "open_download" -> openDownload(args.optLong("download_id", -1L))
+            "install_apk" -> installApk(args.optLong("download_id", -1L))
             "tap" -> tapNode(args.optString("node_id"))
             "tap_at" -> tapAt(args)
             "swipe" -> swipe(args)
@@ -710,6 +720,170 @@ class ZunoAccessibilityService : AccessibilityService() {
         val performed = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
         if (!performed) return failure("ACTION_NOT_PERFORMED: Android rejected the text input.")
         return success(JSONObject().put("performed", true))
+    }
+
+    private fun listApps(): JSONObject {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcher, 0)
+            .map { info ->
+                JSONObject()
+                    .put("label", info.loadLabel(packageManager)?.toString().orEmpty())
+                    .put("package_name", info.activityInfo.packageName)
+            }
+            .distinctBy { it.optString("package_name") }
+            .sortedBy { it.optString("label").lowercase() }
+            .take(150)
+        val result = JSONArray()
+        apps.forEach { result.put(it) }
+        return success(JSONObject().put("count", result.length()).put("apps", result))
+    }
+
+    private fun openUrl(rawUrl: String): JSONObject {
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull()
+            ?: return failure("INVALID_URL")
+        if (uri.scheme != "https" || uri.host.isNullOrBlank() || !uri.userInfo.isNullOrBlank()) {
+            return failure("UNSAFE_URL: only credential-free HTTPS URLs are allowed.")
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(packageManager) == null) return failure("NO_BROWSER_AVAILABLE")
+        startActivity(intent)
+        return success(JSONObject().put("opened", uri.toString()))
+    }
+
+    private fun downloadFile(args: JSONObject): JSONObject {
+        val rawUrl = args.optString("url")
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull()
+            ?: return failure("INVALID_DOWNLOAD_URL")
+        if (uri.scheme != "https" || uri.host.isNullOrBlank() || !uri.userInfo.isNullOrBlank()) {
+            return failure("UNSAFE_DOWNLOAD_URL: only credential-free HTTPS downloads are allowed.")
+        }
+        val requestedName = args.optString("filename").ifBlank {
+            URLUtil.guessFileName(rawUrl, null, null)
+        }
+        val safeName = requestedName
+            .substringAfterLast('/')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .take(160)
+            .ifBlank { "zuno_download" }
+        val request = DownloadManager.Request(uri)
+            .setTitle(safeName)
+            .setDescription("ZUNO Control AI · Downloads")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(false)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val id = manager.enqueue(request)
+        return success(
+            JSONObject()
+                .put("download_id", id)
+                .put("filename", safeName)
+                .put("destination", "Downloads/$safeName")
+                .put("status", "queued")
+                .put("message", "Android DownloadManager accepted the download. Check download_status before opening or installing.")
+        )
+    }
+
+    private fun downloadStatus(downloadId: Long): JSONObject {
+        if (downloadId <= 0L) return failure("INVALID_DOWNLOAD_ID")
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId))
+            ?: return failure("DOWNLOAD_NOT_FOUND")
+        cursor.use {
+            if (!it.moveToFirst()) return failure("DOWNLOAD_NOT_FOUND")
+            val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+            val downloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+            val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            val title = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty()
+            val statusName = when (status) {
+                DownloadManager.STATUS_PENDING -> "pending"
+                DownloadManager.STATUS_RUNNING -> "running"
+                DownloadManager.STATUS_PAUSED -> "paused"
+                DownloadManager.STATUS_SUCCESSFUL -> "completed"
+                DownloadManager.STATUS_FAILED -> "failed"
+                else -> "unknown"
+            }
+            return success(
+                JSONObject()
+                    .put("download_id", downloadId)
+                    .put("filename", title)
+                    .put("status", statusName)
+                    .put("reason", reason)
+                    .put("bytes_downloaded", downloaded)
+                    .put("total_bytes", total)
+                    .put("progress_percent", if (total > 0L) (downloaded * 100L / total).coerceIn(0L, 100L) else JSONObject.NULL)
+                    .put("complete", status == DownloadManager.STATUS_SUCCESSFUL)
+            )
+        }
+    }
+
+    private fun openDownload(downloadId: Long): JSONObject {
+        if (downloadId <= 0L) return failure("INVALID_DOWNLOAD_ID")
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId))
+            ?: return failure("DOWNLOAD_NOT_FOUND")
+        cursor.use {
+            if (!it.moveToFirst()) return failure("DOWNLOAD_NOT_FOUND")
+            val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            if (status != DownloadManager.STATUS_SUCCESSFUL) {
+                return failure("DOWNLOAD_NOT_COMPLETE: check download_status before opening.")
+            }
+            val uri = manager.getUriForDownloadedFile(downloadId) ?: return failure("DOWNLOAD_URI_UNAVAILABLE")
+            val mime = manager.getMimeTypeForDownloadedFile(downloadId) ?: "*/*"
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (intent.resolveActivity(packageManager) == null) return failure("NO_COMPATIBLE_APP")
+            startActivity(intent)
+            return success(JSONObject().put("opened", true).put("mime_type", mime))
+        }
+    }
+
+    private fun installApk(downloadId: Long): JSONObject {
+        if (downloadId <= 0L) return failure("INVALID_DOWNLOAD_ID")
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId))
+            ?: return failure("DOWNLOAD_NOT_FOUND")
+        var title = ""
+        cursor.use {
+            if (!it.moveToFirst()) return failure("DOWNLOAD_NOT_FOUND")
+            if (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL) {
+                return failure("APK_DOWNLOAD_NOT_COMPLETE")
+            }
+            title = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty()
+        }
+        val mime = manager.getMimeTypeForDownloadedFile(downloadId).orEmpty()
+        if (!title.endsWith(".apk", ignoreCase = true) && mime != "application/vnd.android.package-archive") {
+            return failure("NOT_AN_APK: only a completed APK download can be sent to the system installer.")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(settingsIntent)
+            return success(
+                JSONObject()
+                    .put("user_action_required", true)
+                    .put("permission", "Install unknown apps")
+                    .put("message", "Enable Allow from this source for ZUNO in Android settings, return to ZUNO, then call install_apk again.")
+            )
+        }
+        val apkUri = manager.getUriForDownloadedFile(downloadId) ?: return failure("APK_URI_UNAVAILABLE")
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        if (installIntent.resolveActivity(packageManager) == null) return failure("SYSTEM_PACKAGE_INSTALLER_UNAVAILABLE")
+        startActivity(installIntent)
+        return success(
+            JSONObject()
+                .put("installer_opened", true)
+                .put("user_confirmation_required", true)
+                .put("message", "Android system installer is open. Review the app details and confirm installation on the phone.")
+        )
     }
 
     private fun openApp(packageName: String): JSONObject {
