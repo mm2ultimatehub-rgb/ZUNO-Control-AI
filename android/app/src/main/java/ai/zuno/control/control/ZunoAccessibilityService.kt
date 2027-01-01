@@ -235,7 +235,7 @@ class ZunoAccessibilityService : AccessibilityService() {
     private fun scheduleReconnect(generation: Int) {
         if (generation != connectionGeneration || reconnectUrl.isNullOrBlank() || reconnectToken.isNullOrBlank()) return
         val exponent = reconnectAttempts.coerceAtMost(5)
-        val delayMs = (2_000L shl exponent).coerceAtMost(60_000L)
+        val delayMs = (1_500L shl exponent).coerceAtMost(30_000L)
         reconnectAttempts = (reconnectAttempts + 1).coerceAtMost(6)
         mainHandler.removeCallbacks(reconnectRunnable)
         BridgeUiState.update("Bağlantı koptu · ${delayMs / 1000} sn sonra yeniden denenecek")
