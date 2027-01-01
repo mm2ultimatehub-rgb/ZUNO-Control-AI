@@ -400,17 +400,19 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
 
-    private fun readScreenImage(): JSONObject {
+    private fun readScreenImage(waitForFresh: Boolean = true): JSONObject {
         var frame = ScreenCaptureService.latestFrame()
-        for (attempt in 0 until 3) {
-            val age = frame?.let { System.currentTimeMillis() - it.second } ?: Long.MAX_VALUE
-            if (frame != null && age in 0..2_500L) break
-            if (attempt < 2) {
-                try { Thread.sleep(100L) } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return failure("SCREEN_READ_INTERRUPTED")
+        if (waitForFresh) {
+            for (attempt in 0 until 3) {
+                val age = frame?.let { System.currentTimeMillis() - it.second } ?: Long.MAX_VALUE
+                if (frame != null && age in 0..2_500L) break
+                if (attempt < 2) {
+                    try { Thread.sleep(100L) } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return failure("SCREEN_READ_INTERRUPTED")
+                    }
+                    frame = ScreenCaptureService.latestFrame()
                 }
-                frame = ScreenCaptureService.latestFrame()
             }
         }
         val current = frame ?: return failure(
@@ -439,7 +441,8 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     private fun inspectScreen(): JSONObject {
-        val screenResult = readScreenImage()
+        // The combined inspection endpoint never blocks the Android main thread waiting for a new capture.
+        val screenResult = readScreenImage(waitForFresh = false)
         if (!screenResult.optBoolean("ok")) return screenResult
         val screenData = screenResult.optJSONObject("data")
             ?: return failure("SCREEN_FRAME_UNAVAILABLE")
