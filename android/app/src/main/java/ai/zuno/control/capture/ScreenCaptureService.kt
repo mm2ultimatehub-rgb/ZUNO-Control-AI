@@ -36,6 +36,8 @@ class ScreenCaptureService : Service() {
     private var workerHandler: Handler? = null
     private var projectionCallback: MediaProjection.Callback? = null
     private val lastFrameProcessedAt = AtomicLong(0L)
+    // Reuse the compression buffer on the capture worker to reduce per-frame allocations.
+    private val frameOutput = ByteArrayOutputStream(512 * 1024)
     private var released = false
 
     override fun onCreate() {
@@ -217,7 +219,8 @@ class ScreenCaptureService : Service() {
             )
             encodedBitmap = outputBitmap
 
-            val output = ByteArrayOutputStream()
+            val output = frameOutput
+            output.reset()
             val jpegQuality = if (gameModeEnabled) GAME_JPEG_QUALITY else NORMAL_JPEG_QUALITY
             val maxFrameBytes = if (gameModeEnabled) GAME_MAX_FRAME_BYTES else NORMAL_MAX_FRAME_BYTES
             outputBitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, output)
@@ -235,7 +238,6 @@ class ScreenCaptureService : Service() {
                     System.currentTimeMillis()
                 )
             }
-            output.close()
         } catch (_: Exception) {
             // Keep the last successfully captured frame; do not crash the service.
         } finally {
@@ -328,6 +330,7 @@ class ScreenCaptureService : Service() {
         }
         projection = null
 
+        frameOutput.reset()
         workerThread?.quitSafely()
         workerThread = null
         workerHandler = null
@@ -358,11 +361,11 @@ class ScreenCaptureService : Service() {
         private const val NORMAL_MAX_IMAGE_SIDE = 1440
         private const val NORMAL_MAX_FRAME_BYTES = 1_500_000
         private const val NORMAL_JPEG_QUALITY = 68
-        private const val NORMAL_FRAME_INTERVAL_MS = 350L
+        private const val NORMAL_FRAME_INTERVAL_MS = 250L
         private const val GAME_MAX_IMAGE_SIDE = 960
         private const val GAME_MAX_FRAME_BYTES = 700_000
         private const val GAME_JPEG_QUALITY = 48
-        private const val GAME_FRAME_INTERVAL_MS = 160L
+        private const val GAME_FRAME_INTERVAL_MS = 140L
         @Volatile private var gameModeEnabled = false
 
         fun setGameMode(enabled: Boolean) {
