@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.3" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.5" });
 
   function registerTool(
     name: string,
@@ -341,8 +341,20 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   );
 
   registerTool(
+    "set_capture_profile",
+    "Choose the Android screen-capture pacing and image-size profile. balanced favors quality and battery; responsive targets a faster 100 ms capture interval; game targets 83 ms at a smaller image size. Actual FPS depends on device load and is reported by get_capture_stats. Requires user-approved Android screen sharing to produce frames.",
+    { profile: z.enum(["balanced", "responsive", "game"]) }
+  );
+
+  registerTool(
+    "get_capture_stats",
+    "Read measured Android capture performance: actual FPS, encode time, frame sizes, throttled frames, and failed frames. Use this to verify whether a faster profile is actually helping instead of assuming the requested interval is achieved.",
+    {}
+  );
+
+  registerTool(
     "set_game_mode",
-    "Switch ZUNO to a lower-latency game profile. Enables 140 ms screen capture at 960 px with a smaller JPEG payload; turn it off after gaming to restore normal quality and battery use.",
+    "Switch ZUNO to the game capture profile (83 ms target interval at 960 px). Actual FPS depends on device load; inspect get_capture_stats to measure it. Turn off after gaming to restore balanced quality and battery use.",
     { enabled: z.boolean() }
   );
   registerTool(
