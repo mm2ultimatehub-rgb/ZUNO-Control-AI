@@ -131,7 +131,7 @@ async function handleMcpRequest(req: IncomingMessage, res: ServerResponse, bridg
     }
 
     if (!session && !sessionId && body && isInitializeRequest(body)) {
-      const server = createZunoMcpServer(bridge, allowedPackages);
+      const server = createZunoMcpServer(bridge);
       let transport!: StreamableHTTPServerTransport;
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
