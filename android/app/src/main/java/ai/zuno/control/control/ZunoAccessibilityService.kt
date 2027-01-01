@@ -352,7 +352,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             return
         }
 
-        val dispatchRequest = {
+        val dispatchRequest: () -> Unit = {
             when (action) {
                 "wait_for_screen" -> {
                     val timeout = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
