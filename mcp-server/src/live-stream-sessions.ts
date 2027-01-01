@@ -7,6 +7,7 @@ export type LiveStreamSession = {
   createdAt: number;
   expiresAt: number;
   viewer: WebSocket | null;
+  viewerClaimed: boolean;
   pendingSignals: string[];
 };
 
@@ -45,6 +46,7 @@ export class LiveStreamSessions {
       createdAt,
       expiresAt,
       viewer: null,
+      viewerClaimed: false,
       pendingSignals: []
     });
     return { sessionId, viewerToken, expiresAt };
@@ -53,12 +55,13 @@ export class LiveStreamSessions {
   attachViewer(sessionId: string, token: string, viewer: WebSocket): boolean {
     this.prune();
     const session = this.sessions.get(sessionId);
-    if (!session || session.viewer || token.length < 32) return false;
+    if (!session || session.viewerClaimed || token.length < 32) return false;
     const received = createHash("sha256").update(token).digest();
     if (received.length !== session.tokenHash.length || !timingSafeEqual(received, session.tokenHash)) {
       return false;
     }
     session.viewer = viewer;
+    session.viewerClaimed = true;
     for (const pending of session.pendingSignals.splice(0)) viewer.send(pending);
     return true;
   }
