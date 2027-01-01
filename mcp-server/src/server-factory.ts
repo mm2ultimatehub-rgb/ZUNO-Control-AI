@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.0" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.1" });
 
   function registerTool(
     name: string,
@@ -21,7 +21,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       const result = await bridge.request(name, args);
       if (!result.ok) {
         if (isDeviceAction) {
-          const checked = await bridge.request("wait_for_screen", { timeout_ms: 900 });
+          const checked = await bridge.request("wait_for_screen", { timeout_ms: 500 });
           return {
             isError: true,
             content: [{
@@ -46,7 +46,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       if (isDeviceAction && actionData && (
         actionData.performed === true || actionData.performed === false || name === "open_app"
       )) {
-        const checked = await bridge.request("wait_for_screen", { timeout_ms: 900 });
+        const checked = await bridge.request("wait_for_screen", { timeout_ms: 500 });
         verification = checked.ok ? checked.data : { error: checked.error };
       }
       if (actionData?.performed === false) {
