@@ -109,6 +109,19 @@ class FloatingBotController(private val service: AccessibilityService) {
             cornerRadius = dp(24).toFloat()
             setStroke(dp(1), 0xFF315456.toInt())
         }
+        val header = LinearLayout(service).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(9))
+        }
+        val panelBotFace = BotFaceView(service)
+        header.addView(panelBotFace, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            rightMargin = dp(12)
+        })
+        val headingColumn = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val title = TextView(service).apply {
             text = "ZUNO CONTROL"
             setTextColor(0xFFA3F0F0.toInt())
@@ -117,11 +130,14 @@ class FloatingBotController(private val service: AccessibilityService) {
             letterSpacing = 0.08f
         }
         val subtitle = TextView(service).apply {
-            text = "Akıllı telefon asistanın"
+            text = "Kişisel AI asistanın"
             setTextColor(0xFF84A0A0.toInt())
             textSize = 11f
-            setPadding(0, dp(3), 0, dp(8))
+            setPadding(0, dp(3), 0, 0)
         }
+        headingColumn.addView(title)
+        headingColumn.addView(subtitle)
+        header.addView(headingColumn, LinearLayout.LayoutParams(0, -2, 1f))
         val state = TextView(service).apply {
             text = "Hazır · Mikrofon kapalı"
             setTextColor(0xFFE6F2F2.toInt())
@@ -163,11 +179,21 @@ class FloatingBotController(private val service: AccessibilityService) {
                 setStroke(dp(1), 0xFF243B3D.toInt())
             }
         }
-        panel.addView(title)
-        panel.addView(subtitle)
-        panel.addView(state)
-        panel.addView(connection)
-        panel.addView(capture)
+        val statusCard = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = GradientDrawable().apply {
+                setColor(0xFF0B1719.toInt())
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), 0xFF294547.toInt())
+            }
+        }
+        state.setPadding(0, dp(2), 0, dp(7))
+        statusCard.addView(state)
+        statusCard.addView(connection)
+        statusCard.addView(capture)
+        panel.addView(header)
+        panel.addView(statusCard)
         panel.addView(consoleHeader)
         panel.addView(console, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(5) })
         panel.isFocusableInTouchMode = true
@@ -277,7 +303,12 @@ class FloatingBotController(private val service: AccessibilityService) {
             textSize = 12f
             isAllCaps = false
             letterSpacing = 0.01f
-            elevation = dp(1).toFloat()
+            elevation = 0f
+            stateListAnimator = null
+            minimumHeight = dp(44)
+            minimumWidth = 0
+            setPadding(dp(12), 0, dp(12), 0)
+            gravity = Gravity.CENTER
             setOnClickListener {
                 performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                 action()
