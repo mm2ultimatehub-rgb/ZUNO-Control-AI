@@ -287,7 +287,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
 
   registerTool(
     "set_game_mode",
-    "Switch ZUNO to a lower-latency game profile. Enables 160 ms screen capture at 960 px with a smaller JPEG payload; turn it off after gaming to restore normal quality and battery use.",
+    "Switch ZUNO to a lower-latency game profile. Enables 120 ms screen capture at 960 px with a smaller JPEG payload; turn it off after gaming to restore normal quality and battery use.",
     { enabled: z.boolean() }
   );
   registerTool(
@@ -311,12 +311,12 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   );
   registerTool(
     "tap",
-    "Activate a visible clickable node from the latest get_ui_tree result. Refresh after screen changes. Normal navigation remains available; high-impact controls show a one-shot approval dialog on the phone. Every action is followed by a fresh UI-tree verification.",
+    "Activate a visible clickable node from the latest get_ui_tree result. Android's accessibility click result is checked before success is returned. Refresh after screen changes; high-impact controls show a one-shot approval dialog on the phone.",
     { node_id: z.string().min(1).max(200) }
   );
   registerTool(
     "tap_at",
-    "Tap a visible control by normalized x/y coordinates relative to the active app window. Requires a recent screen_read from the same active app with no intervening accessibility event. High-impact controls require one-shot on-device approval. The result includes a post-action UI-tree verification.",
+    "Tap a visible control by normalized x/y coordinates relative to the active app window. Requires a recent screen_read from the same active app with no intervening accessibility event. High-impact controls require one-shot on-device approval. Custom-rendered coordinate gestures include a post-action UI-tree verification.",
     {
       x: z.number().min(0).max(1),
       y: z.number().min(0).max(1)
