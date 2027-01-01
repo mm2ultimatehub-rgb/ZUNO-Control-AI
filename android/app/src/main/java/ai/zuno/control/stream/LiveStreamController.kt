@@ -137,11 +137,7 @@ class LiveStreamController(
     }
 
     private fun initializeFactory() {
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
-                .setEnableInternalTracer(false)
-                .createInitializationOptions()
-        )
+        initializeWebRtc(context)
         val root = EglBase.create()
         egl = root
         factory = PeerConnectionFactory.builder()
@@ -241,5 +237,17 @@ class LiveStreamController(
         private const val MAX_SDP_CHARS = 48 * 1024
         private const val MAX_BITRATE_BPS = 1_500_000
         private const val MAX_QUEUED_CANDIDATES = 64
+        @Volatile private var factoryInitialized = false
+
+        @Synchronized
+        private fun initializeWebRtc(context: Context) {
+            if (factoryInitialized) return
+            PeerConnectionFactory.initialize(
+                PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
+                    .setEnableInternalTracer(false)
+                    .createInitializationOptions()
+            )
+            factoryInitialized = true
+        }
     }
 }
