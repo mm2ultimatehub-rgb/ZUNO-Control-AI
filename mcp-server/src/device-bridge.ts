@@ -201,17 +201,23 @@ export class DeviceBridge {
     process.stderr.write("[ZUNO] Android URL: ws://<HOST_LAN_IP>:" + this.port + "/device\n");
   }
 
-  /** Create a one-viewer, short-lived signaling slot for a future WebRTC publisher. */
+  /** Create a one-viewer, short-lived signaling slot and request an Android consented WebRTC publisher. */
   createLiveStreamSession(): { sessionId: string; viewerPath: string; expiresAt: number } {
     if (!this.isPaired()) throw new Error("DEVICE_NOT_CONNECTED");
     const session = this.liveStreams.create();
     const viewerPath = "/stream-viewer?session_id=" + encodeURIComponent(session.sessionId) +
       "&token=" + encodeURIComponent(session.viewerToken);
-    const sent = this.socket?.send(JSON.stringify({
-      type: "stream_start",
-      session_id: session.sessionId
-    })) ?? false;
-    if (!sent) {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      this.liveStreams.close(session.sessionId);
+      throw new Error("DEVICE_NOT_CONNECTED");
+    }
+    try {
+      socket.send(JSON.stringify({
+        type: "stream_start",
+        session_id: session.sessionId
+      }));
+    } catch {
       this.liveStreams.close(session.sessionId);
       throw new Error("DEVICE_SEND_FAILED");
     }
