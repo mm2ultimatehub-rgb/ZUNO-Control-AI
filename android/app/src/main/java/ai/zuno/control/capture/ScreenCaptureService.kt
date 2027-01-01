@@ -27,6 +27,9 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.util.Base64
 import ai.zuno.control.BridgeUiState
+import ai.zuno.control.control.ZunoAccessibilityService
+import ai.zuno.control.stream.LiveStreamController
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
@@ -57,9 +60,12 @@ class ScreenCaptureService : Service() {
     private var lastFrameAtMs = 0L
     private var averageEncodeMs = 0.0
     @Volatile private var released = false
+    @Volatile private var liveStreamController: LiveStreamController? = null
+    @Volatile private var liveStreamSessionId: String? = null
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         createNotificationChannel()
     }
 
@@ -69,7 +75,27 @@ class ScreenCaptureService : Service() {
             return START_NOT_STICKY
         }
 
-        if (projection != null) return START_NOT_STICKY
+        if (intent?.action == ACTION_START_LIVE_STREAM) {
+            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+            val resultData = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(EXTRA_RESULT_DATA)
+            }
+            val sessionId = intent.getStringExtra(EXTRA_STREAM_SESSION_ID).orEmpty()
+            if (resultCode == 0 || resultData == null || sessionId.isBlank()) {
+                BridgeUiState.updateCapture("Canlı aktarım başlatılamadı · izin veya oturum eksik")
+                if (sessionId.isNotBlank()) ZunoAccessibilityService.sendLiveStreamStatus(sessionId, "permission_missing")
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            if (projection != null || liveStreamController != null) stopCapture(stopService = false)
+            startLiveStream(resultCode, resultData, sessionId)
+            return START_NOT_STICKY
+        }
+
+        if (projection != null || liveStreamController != null) return START_NOT_STICKY
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val resultData = if (Build.VERSION.SDK_INT >= 33) {
@@ -92,6 +118,41 @@ class ScreenCaptureService : Service() {
             stopCapture()
         }
         return START_NOT_STICKY
+    }
+
+    private fun startLiveStream(resultCode: Int, resultData: Intent, sessionId: String) {
+        released = false
+        startForeground(NOTIFICATION_ID, buildNotification())
+        liveStreamSessionId = sessionId
+        val controller = LiveStreamController(
+            context = this,
+            resultCode = resultCode,
+            permissionData = resultData,
+            onSignal = { signal -> ZunoAccessibilityService.sendLiveStreamSignal(sessionId, signal) },
+            onState = { state ->
+                BridgeUiState.updateCapture("Canlı aktarım · $state")
+                if (state == "closed" && liveStreamSessionId == sessionId) {
+                    liveStreamController = null
+                    liveStreamSessionId = null
+                    ZunoAccessibilityService.sendLiveStreamStatus(sessionId, "closed")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+        )
+        liveStreamController = controller
+        controller.start()
+    }
+
+    private fun acceptLiveStreamSignal(sessionId: String, payload: JSONObject): Boolean {
+        if (released || liveStreamSessionId != sessionId) return false
+        liveStreamController?.acceptRemoteSignal(payload) ?: return false
+        return true
+    }
+
+    private fun stopLiveStream(sessionId: String) {
+        if (liveStreamSessionId != sessionId) return
+        liveStreamController?.close()
     }
 
     private fun startCapture(resultCode: Int, resultData: Intent) {
@@ -397,7 +458,7 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    private fun stopCapture(stopProjection: Boolean = true) {
+    private fun stopCapture(stopProjection: Boolean = true, stopService: Boolean = true) {
         if (released) {
             stopSelf()
             return
@@ -405,6 +466,12 @@ class ScreenCaptureService : Service() {
         released = true
 
         latestCapturedFrame = null
+        val activeStream = liveStreamController
+        val activeSession = liveStreamSessionId
+        liveStreamController = null
+        liveStreamSessionId = null
+        if (activeStream != null) activeStream.close()
+        if (activeSession != null) ZunoAccessibilityService.sendLiveStreamStatus(activeSession, "closed")
 
         val activeProjection = projection
         val activeCallback = projectionCallback
@@ -450,19 +517,31 @@ class ScreenCaptureService : Service() {
             stopForeground(true)
         }
         BridgeUiState.updateCapture("Ekran paylaşımı kapalı")
-        stopSelf()
+        if (stopService) stopSelf()
     }
 
     override fun onDestroy() {
         stopCapture()
+        if (activeInstance === this) activeInstance = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        @Volatile private var activeInstance: ScreenCaptureService? = null
+
+        fun acceptLiveStreamSignal(sessionId: String, payload: JSONObject): Boolean =
+            activeInstance?.acceptLiveStreamSignal(sessionId, payload) ?: false
+
+        fun stopLiveStream(sessionId: String) {
+            activeInstance?.stopLiveStream(sessionId)
+        }
+
         const val EXTRA_RESULT_CODE = "ai.zuno.control.capture.RESULT_CODE"
         const val EXTRA_RESULT_DATA = "ai.zuno.control.capture.RESULT_DATA"
+        const val EXTRA_STREAM_SESSION_ID = "ai.zuno.control.capture.STREAM_SESSION_ID"
+        const val ACTION_START_LIVE_STREAM = "ai.zuno.control.capture.START_LIVE_STREAM"
         private const val ACTION_STOP = "ai.zuno.control.capture.STOP"
         private const val CHANNEL_ID = "zuno_screen_capture"
         private const val NOTIFICATION_ID = 4201
