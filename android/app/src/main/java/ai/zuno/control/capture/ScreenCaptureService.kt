@@ -426,11 +426,19 @@ class ScreenCaptureService : Service() {
         }
         projection = null
 
-        workerHandler?.post { releaseFrameBuffers() }
-        workerThread?.quitSafely()
+        val captureHandler = workerHandler
+        if (captureHandler != null) {
+            captureHandler.post {
+                releaseFrameBuffers()
+                publishCaptureMetrics(active = false)
+            }
+            workerThread?.quitSafely()
+        } else {
+            releaseFrameBuffers()
+            publishCaptureMetrics(active = false)
+        }
         workerThread = null
         workerHandler = null
-        publishCaptureMetrics(active = false)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -498,4 +506,5 @@ class ScreenCaptureService : Service() {
             return frame.data to frame.capturedAt
         }
     }
-}}
+    }
+}
