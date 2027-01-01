@@ -4,8 +4,14 @@ import android.app.AlertDialog
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.app.DownloadManager
+import android.os.Environment
+import android.provider.Settings
+import android.webkit.URLUtil
 import android.content.Intent
 import android.graphics.Path
+import android.net.Uri
+import android.os.Build
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
@@ -23,6 +29,8 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ZunoAccessibilityService : AccessibilityService() {
     private val httpClient by lazy {
@@ -37,6 +45,11 @@ class ZunoAccessibilityService : AccessibilityService() {
     @Volatile private var reconnectToken: String? = null
     @Volatile private var reconnectAttempts = 0
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val gestureCallbackThreadDelegate = lazy {
+        android.os.HandlerThread("ZunoGestureCallbacks").also { it.start() }
+    }
+    private val gestureCallbackThread by gestureCallbackThreadDelegate
+    private val gestureCallbackHandler by lazy { Handler(gestureCallbackThread.looper) }
     private val reconnectRunnable = Runnable {
         val url = reconnectUrl
         val token = reconnectToken
@@ -138,6 +151,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         floatingBot?.destroy()
         floatingBot = null
         disconnect()
+        if (gestureCallbackThreadDelegate.isInitialized()) gestureCallbackThread.quitSafely()
         if (activeInstance === this) activeInstance = null
         super.onDestroy()
     }
@@ -298,8 +312,16 @@ class ZunoAccessibilityService : AccessibilityService() {
     private fun executeAction(action: String, args: JSONObject): JSONObject {
         return when (action) {
             "get_ui_tree" -> success(readUiTree())
+            "list_apps" -> listApps()
+            "open_url" -> openUrl(args.optString("url"))
+            "google_search" -> googleSearch(args.optString("query"))
+            "download_file" -> downloadFile(args)
+            "download_status" -> downloadStatus(args.optLong("download_id", -1L))
+            "open_download" -> openDownload(args.optLong("download_id", -1L))
+            "install_apk" -> installApk(args.optLong("download_id", -1L))
             "tap" -> tapNode(args.optString("node_id"))
             "tap_at" -> tapAt(args)
+            "long_press" -> longPress(args)
             "swipe" -> swipe(args)
             "type_text" -> typeText(args.optString("text"))
             "press_back" -> if (performGlobalAction(GLOBAL_ACTION_BACK)) {
@@ -308,6 +330,7 @@ class ZunoAccessibilityService : AccessibilityService() {
                 failure("ACTION_NOT_PERFORMED: Android rejected the Back action.")
             }
             "open_app" -> openApp(args.optString("package_name"))
+            "open_app_settings" -> openAppSettings(args.optString("package_name"))
             "wait_for_screen" -> success(readUiTree())
             "screen_read" -> readScreenImage()
             else -> failure("UNKNOWN_ACTION")
@@ -489,15 +512,15 @@ class ZunoAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 80L))
             .build()
-        val accepted = dispatchGesture(gesture, null, null)
-        if (!accepted) return failure("GESTURE_NOT_ACCEPTED: Android rejected the coordinate gesture.")
+        if (!dispatchGestureAndWait(gesture, 2200L)) {
+            return failure("GESTURE_NOT_COMPLETED: Android did not confirm the coordinate tap.")
+        }
         return success(
             JSONObject()
                 .put("method", "coordinate_gesture")
                 .put("accepted", true)
-                .put("performed", false)
+                .put("performed", true)
                 .put("verification_required", true)
-                .put("message", "Gesture queued by Android; completion is not confirmed. Call wait_for_screen and inspect the result before deciding whether to retry.")
         )
     }
 
@@ -652,6 +675,69 @@ class ZunoAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private fun dispatchGestureAndWait(gesture: GestureDescription, timeoutMs: Long = 2500L): Boolean {
+        val latch = CountDownLatch(1)
+        val completed = AtomicBoolean(false)
+        val accepted = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription) {
+                    completed.set(true)
+                    latch.countDown()
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription) {
+                    latch.countDown()
+                }
+            },
+            gestureCallbackHandler
+        )
+        if (!accepted) return false
+        return try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS) && completed.get()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    private fun longPress(args: JSONObject): JSONObject {
+        val x = args.optDouble("x", Double.NaN)
+        val y = args.optDouble("y", Double.NaN)
+        if (!x.isFinite() || !y.isFinite() || x !in 0.0..1.0 || y !in 0.0..1.0) {
+            return failure("INVALID_COORDINATES")
+        }
+        val root = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+        val bounds = Rect()
+        root.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return failure("ACTIVE_WINDOW_BOUNDS_UNAVAILABLE")
+        val px = bounds.left + (x * (bounds.width() - 1)).toInt()
+        val py = bounds.top + (y * (bounds.height() - 1)).toInt()
+        val target = findClickableNodeAt(root, px, py, 0)
+        if (target != null && (isHighImpactControl(target) || hasHighImpactLabelInAncestors(target))) {
+            val label = nodeActionLabel(target)
+            val key = highImpactKey(root.packageName?.toString(), label, target)
+            if (requestHighImpactApproval(key, label)) {
+                return failure("USER_CONFIRMATION_REQUIRED: approve this one long-press action on the phone, then retry.")
+            }
+        } else if (hasHighImpactLabelAtPoint(root, px, py, 0)) {
+            val label = "Uzun basılan yüksek etkili kontrol"
+            val key = root.packageName.toString() + "|long-press:" + px + ":" + py
+            if (requestHighImpactApproval(key, label)) {
+                return failure("USER_CONFIRMATION_REQUIRED: approve this one long-press action on the phone, then retry.")
+            }
+        }
+        val duration = args.optLong("duration_ms", 700L).coerceIn(500L, 1800L)
+        val path = Path().apply { moveTo(px.toFloat(), py.toFloat()) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
+            .build()
+        if (!dispatchGestureAndWait(gesture, duration + 1200L)) {
+            return failure("GESTURE_NOT_COMPLETED: Android did not confirm the long press.")
+        }
+        return success(JSONObject().put("performed", true).put("method", "long_press"))
+    }
+
     private fun swipe(args: JSONObject): JSONObject {
         val normalized = listOf(
             args.optDouble("start_x", Double.NaN),
@@ -691,9 +777,10 @@ class ZunoAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
             .build()
-        val accepted = dispatchGesture(gesture, null, null)
-        if (!accepted) return failure("GESTURE_NOT_ACCEPTED: Android rejected the swipe.")
-        return success(JSONObject().put("accepted", true).put("performed", false).put("verification_required", true))
+        if (!dispatchGestureAndWait(gesture, duration + 1200L)) {
+            return failure("GESTURE_NOT_COMPLETED: Android did not confirm the swipe.")
+        }
+        return success(JSONObject().put("accepted", true).put("performed", true).put("verification_required", true))
     }
 
     private fun typeText(text: String): JSONObject {
@@ -710,6 +797,201 @@ class ZunoAccessibilityService : AccessibilityService() {
         val performed = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
         if (!performed) return failure("ACTION_NOT_PERFORMED: Android rejected the text input.")
         return success(JSONObject().put("performed", true))
+    }
+
+    private fun listApps(): JSONObject {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcher, 0)
+            .map { info ->
+                JSONObject()
+                    .put("label", info.loadLabel(packageManager)?.toString().orEmpty())
+                    .put("package_name", info.activityInfo.packageName)
+            }
+            .distinctBy { it.optString("package_name") }
+            .sortedBy { it.optString("label").lowercase() }
+            .take(150)
+        val result = JSONArray()
+        apps.forEach { result.put(it) }
+        return success(JSONObject().put("count", result.length()).put("apps", result))
+    }
+
+    private fun googleSearch(query: String): JSONObject {
+        val cleaned = query.trim().take(200)
+        if (cleaned.length < 2) return failure("INVALID_SEARCH_QUERY")
+        val searchUri = Uri.parse("https://www.google.com/search")
+            .buildUpon()
+            .appendQueryParameter("q", cleaned)
+            .build()
+        return openUrl(searchUri.toString())
+    }
+
+    private fun openUrl(rawUrl: String): JSONObject {
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull()
+            ?: return failure("INVALID_URL")
+        if (uri.scheme != "https" || uri.host.isNullOrBlank() || !uri.userInfo.isNullOrBlank()) {
+            return failure("UNSAFE_URL: only credential-free HTTPS URLs are allowed.")
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(packageManager) == null) return failure("NO_BROWSER_AVAILABLE")
+        startActivity(intent)
+        return success(JSONObject().put("opened", uri.toString()))
+    }
+
+    private fun downloadFile(args: JSONObject): JSONObject {
+        val rawUrl = args.optString("url")
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull()
+            ?: return failure("INVALID_DOWNLOAD_URL")
+        if (uri.scheme != "https" || uri.host.isNullOrBlank() || !uri.userInfo.isNullOrBlank()) {
+            return failure("UNSAFE_DOWNLOAD_URL: only credential-free HTTPS downloads are allowed.")
+        }
+        val requestedName = args.optString("filename").ifBlank {
+            URLUtil.guessFileName(rawUrl, null, null)
+        }
+        val safeName = requestedName
+            .substringAfterLast('/')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .take(160)
+            .ifBlank { "zuno_download" }
+        val request = DownloadManager.Request(uri)
+            .setTitle(safeName)
+            .setDescription("ZUNO Control AI · Downloads")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(false)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val id = manager.enqueue(request)
+        return success(
+            JSONObject()
+                .put("download_id", id)
+                .put("filename", safeName)
+                .put("destination", "Downloads/$safeName")
+                .put("status", "queued")
+                .put("message", "Android DownloadManager accepted the download. Check download_status before opening or installing.")
+        )
+    }
+
+    private fun downloadStatus(downloadId: Long): JSONObject {
+        if (downloadId <= 0L) return failure("INVALID_DOWNLOAD_ID")
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId))
+            ?: return failure("DOWNLOAD_NOT_FOUND")
+        cursor.use {
+            if (!it.moveToFirst()) return failure("DOWNLOAD_NOT_FOUND")
+            val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+            val downloaded = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+            val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            val title = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty()
+            val statusName = when (status) {
+                DownloadManager.STATUS_PENDING -> "pending"
+                DownloadManager.STATUS_RUNNING -> "running"
+                DownloadManager.STATUS_PAUSED -> "paused"
+                DownloadManager.STATUS_SUCCESSFUL -> "completed"
+                DownloadManager.STATUS_FAILED -> "failed"
+                else -> "unknown"
+            }
+            return success(
+                JSONObject()
+                    .put("download_id", downloadId)
+                    .put("filename", title)
+                    .put("status", statusName)
+                    .put("reason", reason)
+                    .put("bytes_downloaded", downloaded)
+                    .put("total_bytes", total)
+                    .put("progress_percent", if (total > 0L) (downloaded * 100L / total).coerceIn(0L, 100L) else JSONObject.NULL)
+                    .put("complete", status == DownloadManager.STATUS_SUCCESSFUL)
+            )
+        }
+    }
+
+    private fun openDownload(downloadId: Long): JSONObject {
+        if (downloadId <= 0L) return failure("INVALID_DOWNLOAD_ID")
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId))
+            ?: return failure("DOWNLOAD_NOT_FOUND")
+        cursor.use {
+            if (!it.moveToFirst()) return failure("DOWNLOAD_NOT_FOUND")
+            val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            if (status != DownloadManager.STATUS_SUCCESSFUL) {
+                return failure("DOWNLOAD_NOT_COMPLETE: check download_status before opening.")
+            }
+            val uri = manager.getUriForDownloadedFile(downloadId) ?: return failure("DOWNLOAD_URI_UNAVAILABLE")
+            val mime = manager.getMimeTypeForDownloadedFile(downloadId) ?: "*/*"
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (intent.resolveActivity(packageManager) == null) return failure("NO_COMPATIBLE_APP")
+            startActivity(intent)
+            return success(JSONObject().put("opened", true).put("mime_type", mime))
+        }
+    }
+
+    private fun installApk(downloadId: Long): JSONObject {
+        if (downloadId <= 0L) return failure("INVALID_DOWNLOAD_ID")
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId))
+            ?: return failure("DOWNLOAD_NOT_FOUND")
+        var title = ""
+        cursor.use {
+            if (!it.moveToFirst()) return failure("DOWNLOAD_NOT_FOUND")
+            if (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL) {
+                return failure("APK_DOWNLOAD_NOT_COMPLETE")
+            }
+            title = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty()
+        }
+        val mime = manager.getMimeTypeForDownloadedFile(downloadId).orEmpty()
+        if (!title.endsWith(".apk", ignoreCase = true) && mime != "application/vnd.android.package-archive") {
+            return failure("NOT_AN_APK: only a completed APK download can be sent to the system installer.")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(settingsIntent)
+            return success(
+                JSONObject()
+                    .put("user_action_required", true)
+                    .put("permission", "Install unknown apps")
+                    .put("message", "Enable Allow from this source for ZUNO in Android settings, return to ZUNO, then call install_apk again.")
+            )
+        }
+        val apkUri = manager.getUriForDownloadedFile(downloadId) ?: return failure("APK_URI_UNAVAILABLE")
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        if (installIntent.resolveActivity(packageManager) == null) return failure("SYSTEM_PACKAGE_INSTALLER_UNAVAILABLE")
+        startActivity(installIntent)
+        return success(
+            JSONObject()
+                .put("installer_opened", true)
+                .put("user_confirmation_required", true)
+                .put("message", "Android system installer is open. Review the app details and confirm installation on the phone.")
+        )
+    }
+
+    private fun openAppSettings(packageName: String): JSONObject {
+        if (!PACKAGE_NAME.matches(packageName)) return failure("INVALID_PACKAGE_NAME")
+        try {
+            packageManager.getApplicationInfo(packageName, 0)
+        } catch (_: Exception) {
+            return failure("APP_NOT_INSTALLED: no installed application matches this exact package name.")
+        }
+        val settingsIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (settingsIntent.resolveActivity(packageManager) == null) return failure("APP_SETTINGS_UNAVAILABLE")
+        startActivity(settingsIntent)
+        return success(
+            JSONObject()
+                .put("opened", true)
+                .put("package_name", packageName)
+                .put("message", "Android app settings opened. The device owner must review and change permissions manually.")
+        )
     }
 
     private fun openApp(packageName: String): JSONObject {

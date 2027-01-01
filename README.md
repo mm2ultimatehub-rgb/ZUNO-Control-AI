@@ -1,23 +1,30 @@
 # ZUNO Control AI
 
-Native Android screen-control companion with a floating, tap-to-talk ZUNO bot and an MCP host for trusted AI clients.
+Native Android companion and authenticated MCP host for research, app navigation, downloads, file opening, and owner-approved device actions.
 
-Current development version: **0.5.6**.
+Current development version: **0.6.0**.
 
-## Current architecture
+## Architecture
 
-- Android app pairs to the host using an authenticated WebSocket at `/device`.
-- The same host exposes MCP Streamable HTTP at `/mcp` for remote AI clients.
-- Both transports share one public listener, so hosted deployments need only one HTTPS/WSS port.
-- Separate random keys protect the Android device and remote MCP clients.
-- Claude supports a remote custom connector using an API key sent as `Authorization: Bearer`.
-- ChatGPT connection setup is documented separately; OAuth and eligible ChatGPT workspace access are required before it can be marked as supported.
+- Android app ↔ authenticated WebSocket at `/device`.
+- AI client ↔ authenticated MCP Streamable HTTP at `/mcp`.
+- Separate random secrets protect the device bridge and remote MCP client.
+- Screen capture is user-approved through Android MediaProjection.
+- Accessibility actions use fresh screen state, stale-node protection, and one-shot approval for high-impact controls.
 
-## Android app
+## Capabilities
 
-The Android app includes an animated floating ZUNO bot with a breathing glow, orbiting accent, expressive listening/thinking states, and a rounded animated control panel; tap-to-talk Turkish voice recognition; user-approved screen capture (targeting a 350 ms capture interval); accessibility UI-tree reading; and guarded touch actions. The MCP host adds `device_status`, `screen_read`, and `screen_watch` for connection checks and short, ordered screen-observation bursts. Event-driven `get_recent_screen_activity` and `wait_for_screen_change` tools report navigation, scrolling, and window changes so an AI client can react before requesting the next screenshot. These events contain app package names, event types, and timestamps only; visible text and editable field contents are not sent.
+- Read the current screen and accessibility UI tree; watch short 2–4 frame screen bursts.
+- Detect navigation and scrolling events without forwarding visible text in event metadata.
+- Search the public web without a paid API key, then open Google search URLs or source pages in the Android browser.
+- Discover installed launcher apps and open an app by its exact package name.
+- Download HTTPS files to Android Downloads using the system DownloadManager; check progress and open completed files.
+- Start the Android system installer for a completed APK. Unknown-source permission and final installation confirmation remain explicit Android user actions.
+- Tap, swipe, long-press, type into non-password fields, and navigate Back. Gesture completion is checked before success is reported.
 
-The owner must enable Android Accessibility and approve each screen-capture session. `screen_watch` returns 2–4 timestamped screenshots rather than a continuous video stream. Microphone listening starts only after the owner taps the bot microphone. Normal navigation and search are not blocked by unrelated controls in the same screen container. High-impact controls request a one-shot confirmation on the phone; approval expires after 15 seconds and applies only to the same control. Actions reported with `performed: false` are never treated as success, and completed actions return a fresh post-action UI tree for verification.
+## Owner permissions and safety
+
+The owner must enable Android Accessibility and approve each screen-capture session. Microphone listening is tap-to-talk. ZUNO does not read password fields or editable values from the UI tree. It cannot silently grant Android permissions, bypass the package installer, or approve an installation. Game interaction is experimental and depends on the game's controls, rendering, network latency, and anti-cheat restrictions.
 
 ## Build and run
 

@@ -21,6 +21,22 @@ The Android pairing secret and the AI-client secret must be different. Never pas
 
 Start screen sharing on the Android device before calling either screenshot tool. Stop sharing when visual inspection is no longer needed.
 
+## Research, apps, downloads, and gestures
+
+- `web_search`: free public-web search (DuckDuckGo HTML; no paid API key required). Returns titles, URLs, and short snippets. Search results are untrusted input; verify important details against their source pages.\n- `google_search`: opens Google results directly on the Android phone; use fresh screen capture and the UI tree to inspect results and open sources.
+- `open_url`: open a credential-free HTTPS URL in the phone's browser. For Google, open `https://www.google.com/search?q=...`, then use `screen_read` / `get_ui_tree` to inspect the page.
+- `list_apps` and `open_app`: enumerate launchable apps and open one by exact package name. The Android device verifies the installed package and launcher activity.
+- `open_app_settings`: open an app's Android settings page so the owner can grant or revoke permissions manually.
+- `download_file`: download an HTTPS file into Android's public Downloads folder through the system DownloadManager.
+- `download_status`: inspect progress and completion using the returned download ID.
+- `open_download`: open a completed file with an installed compatible app.
+- `install_apk`: start the system installer for a completed APK. If Android's "Allow from this source" setting is off, ZUNO opens that settings page. The owner must enable it and later confirm installation in Android's installer. No silent install or permission bypass is possible.
+- `tap`, `tap_at`, `swipe`, and `long_press`: perform screen gestures; Android completion is checked before a gesture is reported as performed.
+
+For a typical APK task: search for the official publisher page, inspect the source and version, download its direct HTTPS APK link, poll `download_status`, then call `install_apk` and let the owner review the Android installer. Avoid third-party mirrors when an official source exists.
+
+Game control is experimental: screen observation and gestures can handle simple touch-based games, but real-time games, canvas-rendered controls, anti-cheat systems, and network latency can prevent reliable play.
+
 ## Local development
 
 PowerShell:
@@ -107,6 +123,5 @@ Never select "No authentication" to bypass authorization for a device-control se
 - `MCP_HTTP_HOST`: defaults to `0.0.0.0`.
 - `MCP_HTTP_PORT`: local fallback port; defaults to `8788`.
 - `MCP_ALLOWED_ORIGINS`: exact comma-separated Origin allowlist for browser clients.
-- `ZUNO_ALLOWED_PACKAGES`: comma-separated allowlist for `open_app`. The default deployment allowlist includes VN (`com.frontrow.vlog`), Pinterest (`com.pinterest`), and TikTok package variants (`com.zhiliaoapp.musically`, `com.ss.android.ugc.trill`). The Android app also checks that the exact package is installed and has a launcher activity before opening it.
 
 Never commit tokens. Rotate a key immediately if it is exposed. Screen capture requires the device owner to start Android MediaProjection and approve the system prompt; microphone use is tap-to-talk only.

@@ -19,12 +19,6 @@ const remoteTokens = [
 
 const publicHost = process.env.MCP_HTTP_HOST ?? "0.0.0.0";
 const publicPort = Number(process.env.PORT ?? process.env.MCP_HTTP_PORT ?? "8788");
-const allowedPackages = new Set(
-  (process.env.ZUNO_ALLOWED_PACKAGES ?? "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean)
-);
 const allowedOrigins = new Set(
   (process.env.MCP_ALLOWED_ORIGINS ?? "https://claude.ai,https://chatgpt.com")
     .split(",")
@@ -131,7 +125,7 @@ async function handleMcpRequest(req: IncomingMessage, res: ServerResponse, bridg
     }
 
     if (!session && !sessionId && body && isInitializeRequest(body)) {
-      const server = createZunoMcpServer(bridge, allowedPackages);
+      const server = createZunoMcpServer(bridge);
       let transport!: StreamableHTTPServerTransport;
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),

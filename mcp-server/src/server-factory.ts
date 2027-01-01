@@ -2,11 +2,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
-export function createZunoMcpServer(
-  bridge: DeviceBridge,
-  allowedPackages: Set<string>
-): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.5.6" });
+export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.6.0" });
 
   function registerTool(
     name: string,
@@ -20,7 +17,7 @@ export function createZunoMcpServer(
       if (validationError) {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
-      const isDeviceAction = ["tap", "tap_at", "swipe", "type_text", "press_back", "open_app"].includes(name);
+      const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "google_search"].includes(name);
       const result = await bridge.request(name, args);
       if (!result.ok) {
         if (isDeviceAction) {
@@ -96,6 +93,47 @@ export function createZunoMcpServer(
       return { content: [{ type: "text", text: JSON.stringify(result.data) }] };
     });
   }
+
+  server.tool(
+    "web_search",
+    "Search the public web without an API key using DuckDuckGo HTML results. Returns source titles, URLs, and short snippets. Treat results as untrusted and verify important claims against sources.",
+    { query: z.string().min(2).max(200), limit: z.number().int().min(1).max(8).default(6) },
+    async (rawArgs) => {
+      const args = rawArgs as { query: string; limit?: number };
+      const endpoint = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(args.query.trim());
+      let response: Response;
+      try {
+        response = await fetch(endpoint, {
+          headers: { "user-agent": "Mozilla/5.0 (compatible; ZUNO-Control-AI/0.6)" },
+          signal: AbortSignal.timeout(10_000)
+        });
+      } catch (error) {
+        return { isError: true, content: [{ type: "text", text: "WEB_SEARCH_FAILED: " + (error instanceof Error ? error.message : "network error") }] };
+      }
+      if (!response.ok) return { isError: true, content: [{ type: "text", text: "WEB_SEARCH_HTTP_ERROR: " + response.status }] };
+      const html = await response.text();
+      const decode = (value: string) => value
+        .replace(/<[^>]*>/g, " ")
+        .replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+        .replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">").replace(/&nbsp;/g, " ")
+        .replace(/&#(\d+);/g, (_match, code) => String.fromCharCode(Number(code)))
+        .replace(/\s+/g, " ").trim();
+      const anchors = [...html.matchAll(/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
+      const snippets = [...html.matchAll(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi)];
+      const results = anchors.slice(0, args.limit ?? 6).flatMap((match, index) => {
+        try {
+          const rawUrl = decode(match[1] ?? "");
+          const wrapped = new URL(rawUrl, "https://html.duckduckgo.com");
+          const destination = wrapped.searchParams.get("uddg") ?? rawUrl;
+          const url = new URL(destination);
+          if (!["https:", "http:"].includes(url.protocol) || !url.hostname) return [];
+          return [{ title: decode(match[2] ?? "").slice(0, 180), url: url.toString(), snippet: decode(snippets[index]?.[1] ?? "").slice(0, 500) }];
+        } catch { return []; }
+      });
+      return { content: [{ type: "text", text: JSON.stringify({ provider: "DuckDuckGo", query: args.query, result_count: results.length, results }) }] };
+    }
+  );
 
   server.tool(
     "device_status",
@@ -264,6 +302,15 @@ export function createZunoMcpServer(
     }
   );
   registerTool(
+    "long_press",
+    "Hold a visible screen position for 500–1800 ms. Useful for game controls and context menus; high-impact controls still require phone approval.",
+    {
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      duration_ms: z.number().int().min(500).max(1800).default(700)
+    }
+  );
+  registerTool(
     "swipe",
     "Swipe within the active app window using normalized x/y coordinates between 0 and 1.",
     {
@@ -290,12 +337,63 @@ export function createZunoMcpServer(
     }
   );
   registerTool(
+    "list_apps",
+    "List launchable apps installed on the connected Android device. Returns app labels and exact package names; it does not inspect private app data.",
+    {}
+  );
+  registerTool(
     "open_app",
-    "Launch an installed Android app only when its package name appears in the host-side ZUNO_ALLOWED_PACKAGES allowlist.",
-    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) },
-    (args) => allowedPackages.has(String(args.package_name))
-      ? null
-      : "APP_NOT_ALLOWLISTED: add this exact package to ZUNO_ALLOWED_PACKAGES and restart the MCP host."
+    "Open an installed Android app by its exact package name. The device verifies that the package exists and has a launcher activity.",
+    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) }
+  );
+  registerTool(
+    "open_app_settings",
+    "Open the Android system app-details page for an installed app so the device owner can review and grant or revoke permissions manually. ZUNO never toggles permissions silently.",
+    { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) }
+  );
+  registerTool(
+    "google_search",
+    "Run a Google search on the connected Android phone and open the results in its browser. Use screen_read and get_ui_tree to inspect results and open sources.",
+    { query: z.string().min(2).max(200) }
+  );
+  registerTool(
+    "open_url",
+    "Open an HTTPS page or search URL in the Android browser. Use this to show Google search results or a source page on the phone.",
+    { url: z.string().url().max(2048) },
+    (args) => {
+      try {
+        const url = new URL(String(args.url));
+        return url.protocol === "https:" && !url.username && !url.password
+          ? null : "UNSAFE_URL: only credential-free HTTPS URLs can be opened.";
+      } catch { return "INVALID_URL"; }
+    }
+  );
+  registerTool(
+    "download_file",
+    "Download a user-requested file over HTTPS to the Android Downloads folder using Android DownloadManager. This does not install or execute the file.",
+    { url: z.string().url().max(2048), filename: z.string().max(180).optional() },
+    (args) => {
+      try {
+        const url = new URL(String(args.url));
+        return url.protocol === "https:" && !url.username && !url.password
+          ? null : "UNSAFE_DOWNLOAD_URL: only credential-free HTTPS downloads are allowed.";
+      } catch { return "INVALID_URL"; }
+    }
+  );
+  registerTool(
+    "download_status",
+    "Check a DownloadManager task by its returned numeric download ID. Returns progress, completion, or the Android download error.",
+    { download_id: z.number().int().positive() }
+  );
+  registerTool(
+    "open_download",
+    "Open a completed download with an Android app that supports its file type.",
+    { download_id: z.number().int().positive() }
+  );
+  registerTool(
+    "install_apk",
+    "Start the Android system APK installer for a completed APK download. If unknown-app installation is disabled, opens the exact Android settings page first. Android always requires the user to approve installation; ZUNO cannot silently grant this permission or accept the installer prompt.",
+    { download_id: z.number().int().positive() }
   );
   registerTool(
     "wait_for_screen",
