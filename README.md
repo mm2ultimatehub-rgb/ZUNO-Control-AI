@@ -2,7 +2,7 @@
 
 Native Android companion and authenticated MCP host for research, app navigation, downloads, file opening, and owner-approved device actions.
 
-Current development version: **0.9.4**.
+Current development version: **0.9.5**.
 
 ## Architecture
 
@@ -21,11 +21,14 @@ Current development version: **0.9.4**.
 - Download HTTPS files to Android Downloads using the system DownloadManager; check progress and open completed files.
 - Start the Android system installer for a completed APK. Unknown-source permission and final installation confirmation remain explicit Android user actions.
 - Run up to four pre-planned Android actions in one `batch_actions` request; execution stops at the first failure while retaining Android safety checks. Routine gestures still return without a second verification round trip.
-- Game mode captures smaller frames every 140 ms and supports paired simultaneous touches for movement plus aim/attack controls.
+- Three screen-capture profiles: balanced (166 ms target), responsive (100 ms target), and game (83 ms target); actual FPS is device-dependent and can be checked with `get_capture_stats`.
+- Capture reuses source/output bitmaps and the JPEG output buffer between frames to reduce large per-frame allocations and garbage collection pressure.
+- `get_capture_stats` reports measured FPS, average frame-encode time, output size, throttled frames, oversized frames, and encode failures.
+- Game mode captures smaller frames and supports paired simultaneous touches for movement plus aim/attack controls.
 
 ## Owner permissions and safety
 
-The owner must enable Android Accessibility and approve each screen-capture session. Microphone listening is tap-to-talk. ZUNO does not read password fields or editable values from the UI tree. It cannot silently grant Android permissions, bypass the package installer, or approve an installation. Game interaction is experimental. Normal capture now targets 250 ms with a reusable compression buffer; game mode targets 140 ms and reduces screenshot size and can send two simultaneous touch paths, but it is not 60 FPS remote play; model/network latency and game anti-cheat still limit reaction speed.
+The owner must enable Android Accessibility and approve each screen-capture session. Microphone listening is tap-to-talk. ZUNO does not read password fields or editable values from the UI tree. It cannot silently grant Android permissions, bypass the package installer, or approve an installation. Game interaction is experimental. Capture intervals are targets, not guaranteed FPS. Current capture still returns JPEG observations over the authenticated device bridge; Joyride-style WebRTC/H.264 continuous video has not yet been integrated end-to-end. This build does not claim 30/60 FPS remote play; model/network latency and game anti-cheat still limit reaction speed.
 
 ## Build and run
 
