@@ -315,8 +315,12 @@ class ZunoAccessibilityService : AccessibilityService() {
                     putExtra(MainActivity.EXTRA_STREAM_SESSION_ID, sessionId)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
-                startActivity(intent)
-                BridgeUiState.updateCapture("Canlı aktarım için Android onayı bekleniyor")
+                val launched = runCatching { startActivity(intent) }.isSuccess
+                if (launched) {
+                    BridgeUiState.updateCapture("Canlı aktarım için Android onayı bekleniyor")
+                } else {
+                    sendLiveStreamStatus(sessionId, "permission_prompt_unavailable")
+                }
                 return
             }
             "stream_stop" -> {
