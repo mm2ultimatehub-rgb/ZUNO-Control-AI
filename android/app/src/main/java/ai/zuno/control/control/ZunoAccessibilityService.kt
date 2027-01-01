@@ -1134,16 +1134,23 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     private fun listApps(): JSONObject {
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launcher, 0)
+        // QUERY_ALL_PACKAGES allows this user-facing device-control tool to include
+        // installed apps that do not publish a launcher icon (where Android permits it).
+        val apps = packageManager.getInstalledApplications(0)
+            .asSequence()
+            .filter { it.enabled }
             .map { info ->
+                val label = runCatching { info.loadLabel(packageManager)?.toString().orEmpty() }
+                    .getOrDefault(info.packageName)
                 JSONObject()
-                    .put("label", info.loadLabel(packageManager)?.toString().orEmpty())
-                    .put("package_name", info.activityInfo.packageName)
+                    .put("label", label.ifBlank { info.packageName })
+                    .put("package_name", info.packageName)
+                    .put("system_app", (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0)
+                    .put("launchable", packageManager.getLaunchIntentForPackage(info.packageName) != null)
             }
             .distinctBy { it.optString("package_name") }
-            .sortedBy { it.optString("label").lowercase() }
-            .take(150)
+            .sortedWith(compareBy<JSONObject>({ it.optBoolean("system_app") }, { it.optString("label").lowercase() }))
+            .toList()
         val result = JSONArray()
         apps.forEach { result.put(it) }
         return success(JSONObject().put("count", result.length()).put("apps", result))
