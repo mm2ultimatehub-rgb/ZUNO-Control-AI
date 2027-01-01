@@ -16,7 +16,7 @@ The Android pairing secret and the AI-client secret must be different. Never pas
 ## Device status and screen observation
 
 - `device_status` reports whether the Android WebSocket is connected and whether its 15-second heartbeat is recent.
-- `screen_read` returns the newest available screenshot from an Android screen-sharing session approved by the device owner.
+- `screen_read` returns the newest available screenshot from an Android screen-sharing session approved by the device owner. When the next frame is not ready, Android polls asynchronously for up to 400 ms (250 ms in game mode), keeping the main UI thread free.
 - `inspect_screen` returns a fresh screenshot and the redacted accessibility tree in one device request, avoiding a separate round trip for each.
 - `screen_watch` asks the phone to collect 2–4 unique, timestamped frames locally in the background (2 by default to minimize response size) and returns them in one device round trip. This removes repeated request/response overhead between individual frames. It remains a bounded frame burst, not a continuous video stream.
 
