@@ -172,6 +172,47 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   );
 
   server.tool(
+    "start_live_stream",
+    "Start a low-latency WebRTC screen stream to a one-time browser viewer. Android will open the system screen-sharing consent prompt; video is not sent until the device owner approves it. Returns a short-lived viewer URL. Uses the hardware video encoder when supported; network/NAT conditions may prevent a peer connection without TURN.",
+    {},
+    async () => {
+      try {
+        const session = bridge.createLiveStreamSession();
+        const base = (process.env.MCP_PUBLIC_BASE_URL ?? process.env.RENDER_EXTERNAL_URL ?? "").replace(/\\/+$/, "");
+        const viewerUrl = base ? base + session.viewerPath : session.viewerPath;
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              session_id: session.sessionId,
+              viewer_url: viewerUrl,
+              expires_at: session.expiresAt,
+              android_approval_required: true,
+              note: "Open the viewer URL after approving Android screen sharing. This is a live video preview, not remote input control."
+            })
+          }]
+        };
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: error instanceof Error ? error.message : "LIVE_STREAM_START_FAILED" }]
+        };
+      }
+    }
+  );
+
+  server.tool(
+    "stop_live_stream",
+    "Stop an active ZUNO WebRTC screen stream and invalidate its one-time viewer URL.",
+    { session_id: z.string().uuid() },
+    async (rawArgs) => {
+      const args = rawArgs as { session_id: string };
+      bridge.closeLiveStreamSession(args.session_id);
+      return { content: [{ type: "text", text: JSON.stringify({ stopped: true, session_id: args.session_id }) }] };
+    }
+  );
+
+  server.tool(
     "device_status",
     "Check whether the Android device is connected and whether its heartbeat is recent. Use this before live screen observation so you can distinguish a responsive phone from a stale connection.",
     {},
