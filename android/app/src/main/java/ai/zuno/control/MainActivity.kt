@@ -136,6 +136,7 @@ private fun ZunoControlScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val connectionStatus by BridgeUiState.status.collectAsState()
     val captureStatus by BridgeUiState.captureStatus.collectAsState()
+    val consoleLines by BridgeUiState.console.collectAsState()
     val captureActive = captureStatus.startsWith("Ekran paylaşımı açık") ||
         captureStatus == "Paylaşılan uygulama görünmüyor"
 
@@ -241,6 +242,43 @@ private fun ZunoControlScreen() {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text("Yüzen ZUNO botu", color = ZunoText, fontWeight = FontWeight.SemiBold)
                                 Text("Ekranın kenarındaki küçük botu aç; mikrofonla konuş veya kontrol panelini kullan.", color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+
+                    Surface(
+                        color = Color(0xFF101D20),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF315052))
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(15.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("BOT KONSOLU", color = ZunoAccent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text("ZUNO'nun canlı işlem günlüğü", color = ZunoMuted, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Surface(color = Color(0xFF183B35), shape = RoundedCornerShape(50)) {
+                                    Text("LIVE", Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = Color(0xFF9DE7BC), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 66.dp, max = 132.dp)
+                                    .background(Color(0xFF091113), RoundedCornerShape(13.dp))
+                                    .padding(11.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (consoleLines.isEmpty()) {
+                                    Text("> ZUNO sistemi hazır.", color = ZunoMuted, style = MaterialTheme.typography.labelSmall)
+                                    Text("> Bot olayları burada görünecek.", color = ZunoMuted, style = MaterialTheme.typography.labelSmall)
+                                } else {
+                                    consoleLines.takeLast(5).forEach { line ->
+                                        Text(line, color = if (line.contains("HATA", true)) Color(0xFFFFA0A0) else ZunoText, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                                    }
+                                }
                             }
                         }
                     }
