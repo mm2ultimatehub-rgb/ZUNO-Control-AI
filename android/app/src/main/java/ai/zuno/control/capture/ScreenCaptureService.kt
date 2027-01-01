@@ -355,14 +355,14 @@ class ScreenCaptureService : Service() {
         private const val ACTION_STOP = "ai.zuno.control.capture.STOP"
         private const val CHANNEL_ID = "zuno_screen_capture"
         private const val NOTIFICATION_ID = 4201
-        private const val NORMAL_MAX_IMAGE_SIDE = 1440
-        private const val NORMAL_MAX_FRAME_BYTES = 1_500_000
-        private const val NORMAL_JPEG_QUALITY = 68
-        private const val NORMAL_FRAME_INTERVAL_MS = 350L
+        private const val NORMAL_MAX_IMAGE_SIDE = 1280
+        private const val NORMAL_MAX_FRAME_BYTES = 1_100_000
+        private const val NORMAL_JPEG_QUALITY = 60
+        private const val NORMAL_FRAME_INTERVAL_MS = 250L
         private const val GAME_MAX_IMAGE_SIDE = 960
-        private const val GAME_MAX_FRAME_BYTES = 700_000
-        private const val GAME_JPEG_QUALITY = 48
-        private const val GAME_FRAME_INTERVAL_MS = 160L
+        private const val GAME_MAX_FRAME_BYTES = 520_000
+        private const val GAME_JPEG_QUALITY = 44
+        private const val GAME_FRAME_INTERVAL_MS = 120L
         @Volatile private var gameModeEnabled = false
 
         fun setGameMode(enabled: Boolean) {
