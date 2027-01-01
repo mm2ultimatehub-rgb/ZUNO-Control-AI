@@ -188,95 +188,67 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
 
   server.tool(
     "screen_watch",
-    "Observe a short live sequence from the Android screen. Returns 2–4 unique, timestamped screenshots in order. It retries briefly when the capture has not produced a newer frame, and reports partial results if capture stops. This is a bounded snapshot burst, not continuous video. Use it when the user asks you to watch a changing screen. Requires active, user-approved Android screen sharing.",
+    "Observe a short sequence of fresh Android screen frames using one device round trip. The phone collects 2–4 frames locally in the background and returns them together, reducing per-frame network and AI-tool overhead. This is a bounded frame burst, not continuous video. Requires active, user-approved Android screen sharing.",
     {
       frames: z.number().int().min(2).max(4).default(3),
-      interval_ms: z.number().int().min(150).max(1200).default(180)
+      interval_ms: z.number().int().min(80).max(1200).default(160)
     },
     async (rawArgs) => {
       const args = rawArgs as { frames?: number; interval_ms?: number };
       const count = Math.min(4, Math.max(2, args.frames ?? 3));
-      const interval = Math.min(1200, Math.max(150, args.interval_ms ?? 180));
+      const interval = Math.min(1200, Math.max(80, args.interval_ms ?? 160));
+      const result = await bridge.request("screen_burst", {
+        frames: count,
+        interval_ms: interval
+      });
+      if (!result.ok) {
+        return { isError: true, content: [{ type: "text", text: result.error }] };
+      }
+      const data = result.data as {
+        frames?: Array<{ data?: unknown; mimeType?: unknown; capturedAt?: unknown }>;
+        requested?: unknown;
+        received?: unknown;
+        intervalMs?: unknown;
+      };
+      const frames = Array.isArray(data?.frames) ? data.frames : [];
       const content: Array<
         | { type: "image"; data: string; mimeType: "image/jpeg" }
         | { type: "text"; text: string }
       > = [];
-      let previousCapturedAt = -1;
-      let frameNumber = 0;
-      let stopReason: string | null = null;
-      const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-      for (let index = 0; index < count; index += 1) {
-        if (index > 0) await pause(interval);
-
-        let accepted = false;
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          const result = await bridge.request("screen_read", {});
-          if (!result.ok) {
-            if (frameNumber === 0) {
-              return { isError: true, content: [{ type: "text", text: result.error }] };
-            }
-            stopReason = result.error;
-            break;
-          }
-
-          const frame = result.data as {
-            data?: unknown;
-            mimeType?: unknown;
-            capturedAt?: unknown;
-          };
-          if (
-            typeof frame?.data === "string" &&
-            frame.mimeType === "image/jpeg" &&
-            typeof frame.capturedAt === "number" &&
-            Number.isFinite(frame.capturedAt) &&
-            frame.capturedAt > previousCapturedAt
-          ) {
-            previousCapturedAt = frame.capturedAt;
-            frameNumber += 1;
-            content.push({
-              type: "image",
-              data: frame.data,
-              mimeType: "image/jpeg"
-            });
-            content.push({
-              type: "text",
-              text: "Screen frame " + frameNumber + " of " + count +
-                " captured at " + new Date(frame.capturedAt).toISOString() + "."
-            });
-            accepted = true;
-            break;
-          }
-
-          if (attempt < 2) await pause(120);
-        }
-
-        if (stopReason) break;
-        if (!accepted) {
-          content.push({
-            type: "text",
-            text: "Frame slot " + (index + 1) +
-              " skipped because no newer screen image arrived; duplicate frames were not returned."
-          });
-        }
-      }
-
-      if (frameNumber === 0) {
-        return {
-          isError: true,
-          content: [{
-            type: "text",
-            text: "No fresh screen frames were received. Check that Android screen sharing is active, then retry."
-          }]
-        };
-      }
-      if (stopReason) {
-        content.push({ type: "text", text: "Sequence ended early: " + stopReason });
-      } else if (frameNumber < count) {
+      let previousAt = -1;
+      let returned = 0;
+      for (const frame of frames) {
+        if (
+          typeof frame?.data !== "string" ||
+          frame.mimeType !== "image/jpeg" ||
+          typeof frame.capturedAt !== "number" ||
+          !Number.isFinite(frame.capturedAt) ||
+          frame.capturedAt <= previousAt
+        ) continue;
+        previousAt = frame.capturedAt;
+        returned += 1;
+        content.push({
+          type: "image",
+          data: frame.data,
+          mimeType: "image/jpeg"
+        });
         content.push({
           type: "text",
-          text: "Received " + frameNumber + " unique fresh frame(s) out of " + count +
-            " requested. The phone did not produce enough new frames during this observation."
+          text: "Screen frame " + returned + " of " + count +
+            " captured at " + new Date(frame.capturedAt).toISOString() + "."
+        });
+      }
+      if (returned === 0) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "No fresh screen frames were received. Check Android screen sharing and retry." }]
+        };
+      }
+      if (returned < count) {
+        content.push({
+          type: "text",
+          text: "Received " + returned + " fresh frame(s) out of " + count +
+            ". The phone may be producing frames more slowly than the requested interval."
         });
       }
       return { content };
