@@ -681,9 +681,25 @@ private fun StatusMetric(
 
 @Composable
 private fun SectionHeading(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, color = ZunoText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(subtitle, color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(34.dp)
+                .background(ZunoAccent, RoundedCornerShape(50))
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                title,
+                color = ZunoText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(subtitle, color = ZunoMuted, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
