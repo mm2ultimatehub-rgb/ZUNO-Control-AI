@@ -339,7 +339,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         val intervalMs = args.optLong("interval_ms", 160L).coerceIn(80L, 1200L)
         val frames = JSONArray()
         var previousAt = -1L
-        val deadline = System.currentTimeMillis() + (requested * (intervalMs + 400L))
+        val deadline = System.currentTimeMillis() + (requested * (intervalMs + 250L))
         while (frames.length() < requested && System.currentTimeMillis() < deadline) {
             val current = ScreenCaptureService.latestFrame()
             if (current != null && current.second > previousAt) {
