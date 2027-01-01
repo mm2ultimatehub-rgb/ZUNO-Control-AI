@@ -1,6 +1,6 @@
 # Joyride-inspired live streaming integration
 
-Status: architecture plan for `feature/joyride-inspired-live-stream`.
+Status: incremental implementation on `feature/joyride-inspired-live-stream`; WebRTC media is not yet connected.
 
 This document records the first integration pass after comparing ZUNO Control AI with
 `fundotinc/joyride`. It is intentionally additive: the current authenticated MCP
@@ -127,8 +127,12 @@ MCP server:
       unit tests for profile mapping.
 - [ ] Phase 0 validation — run Android unit tests, MCP TypeScript build, and physical
       device capture benchmarks for all three profiles.
-- [ ] Phase 1 — protocol: add versioned authenticated offer/answer/ICE messages and
-      unit tests for malformed, stale, oversized, and cross-session messages.
+- [x] Phase 1 foundation — added a short-lived, one-viewer session registry with
+      256-bit random viewer tokens, SHA-256 token storage, constant-time validation,
+      bounded session capacity, expiry, and a 64 KiB signaling payload limit. The
+      authenticated device bridge now has a dedicated `/stream` WebSocket relay.
+- [ ] Phase 1 completion — connect Android offer/ICE messages and the browser answer/
+      ICE flow; add end-to-end tests for malformed, stale, and cross-session messages.
 - [ ] Phase 2 — Android proof of concept: establish a WebRTC peer and display a
       consented screen stream in a test receiver; no remote control yet.
 - [ ] Phase 3 — synchronized controls: frame IDs, resize generations, action
