@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.6.0" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.8.0" });
 
   function registerTool(
     name: string,
@@ -191,12 +191,12 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     "Observe a short live sequence from the Android screen. Returns 2–4 unique, timestamped screenshots in order. It retries briefly when the capture has not produced a newer frame, and reports partial results if capture stops. This is a bounded snapshot burst, not continuous video. Use it when the user asks you to watch a changing screen. Requires active, user-approved Android screen sharing.",
     {
       frames: z.number().int().min(2).max(4).default(3),
-      interval_ms: z.number().int().min(350).max(1200).default(450)
+      interval_ms: z.number().int().min(150).max(1200).default(180)
     },
     async (rawArgs) => {
       const args = rawArgs as { frames?: number; interval_ms?: number };
       const count = Math.min(4, Math.max(2, args.frames ?? 3));
-      const interval = Math.min(1200, Math.max(350, args.interval_ms ?? 450));
+      const interval = Math.min(1200, Math.max(150, args.interval_ms ?? 180));
       const content: Array<
         | { type: "image"; data: string; mimeType: "image/jpeg" }
         | { type: "text"; text: string }
@@ -280,6 +280,25 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
         });
       }
       return { content };
+    }
+  );
+
+  registerTool(
+    "set_game_mode",
+    "Switch ZUNO to a lower-latency game profile. Enables 160 ms screen capture at 960 px with a smaller JPEG payload; turn it off after gaming to restore normal quality and battery use.",
+    { enabled: z.boolean() }
+  );
+  registerTool(
+    "game_touch",
+    "Send one or two simultaneous touch paths in one Android gesture while a game is foregrounded and game mode is enabled. Use for combined movement and attack/aim controls. Coordinates are normalized 0–1; duration is 100–700 ms. High-impact accessible controls still require on-device approval.",
+    {
+      pointers: z.array(z.object({
+        start_x: z.number().min(0).max(1),
+        start_y: z.number().min(0).max(1),
+        end_x: z.number().min(0).max(1),
+        end_y: z.number().min(0).max(1)
+      })).min(1).max(2),
+      duration_ms: z.number().int().min(100).max(700).default(160)
     }
   );
 
