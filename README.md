@@ -20,7 +20,7 @@ Current development version: **0.9.2**.
 - Discover installed launcher apps and open an app by its exact package name.
 - Download HTTPS files to Android Downloads using the system DownloadManager; check progress and open completed files.
 - Start the Android system installer for a completed APK. Unknown-source permission and final installation confirmation remain explicit Android user actions.
-- Tap, swipe, long-press, type into non-password fields, and navigate Back. Gesture completion is checked before success is reported; routine action verification uses a shorter stability window to reduce waiting.
+- Tap, swipe, long-press, type into non-password fields, and navigate Back. Android confirms gesture completion; the persistent event feed supplies screen-change metadata without a second action-verification request.
 - Game mode captures smaller frames every 140 ms and supports paired simultaneous touches for movement plus aim/attack controls.
 
 ## Owner permissions and safety
