@@ -66,5 +66,6 @@ Then connect the Android app to `ws://HOST_LAN_IP:8787/device` with the same `MC
 - `tap` rejects stale node IDs and obvious high-impact controls.
 - `tap_at` requires a fresh screenshot and checks obvious high-impact labels.
 - `open_app` accepts an exact package name only after Android confirms the app is installed and has a launcher activity. `list_apps` returns launchable app labels and package names.
-- `get_latest_voice_command` returns only a fresh phrase explicitly spoken after the owner taps the ZUNO bot microphone. Each phrase is returned once and expires after 60 seconds.\n- `web_search` provides free public-web results; `open_url` opens HTTPS pages in the Android browser.\n- `swipe` and `long_press` wait for Android gesture completion before returning success.
+- `get_latest_voice_command` returns only a fresh phrase explicitly spoken after the owner taps the ZUNO bot microphone. Each phrase is returned once and expires after 60 seconds.
+- `open_app_settings` opens Android app settings so the owner can grant or revoke permissions manually.\n- `web_search` provides free public-web results; `open_url` opens HTTPS pages in the Android browser.\n- `swipe` and `long_press` wait for Android gesture completion before returning success.
 - `download_file` writes to Android Downloads; `install_apk` only opens Android settings or the system installer. The owner must grant unknown-source permission and confirm the final installation.
