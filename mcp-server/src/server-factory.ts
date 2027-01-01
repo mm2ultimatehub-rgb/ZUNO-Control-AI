@@ -97,6 +97,39 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     });
   }
 
+  const batchActionNames = [
+    "tap", "tap_at", "swipe", "long_press", "type_text",
+    "press_back", "open_app", "open_app_settings", "open_url",
+    "google_search", "set_game_mode", "game_touch"
+  ] as const;
+
+  server.tool(
+    "batch_actions",
+    "Run one to four pre-planned Android actions sequentially in a single device round trip. Use only when the next actions are already known and do not require inspecting the screen between steps. Stops at the first failure and returns per-step timing and results. Existing Android permission checks, password-field blocking, stale-screen protections, and high-impact confirmation prompts still apply.",
+    {
+      actions: z.array(z.object({
+        action: z.enum(batchActionNames),
+        args: z.record(z.string(), z.unknown()).default({})
+      })).min(1).max(4)
+    },
+    async (rawArgs) => {
+      const args = rawArgs as {
+        actions: Array<{ action: typeof batchActionNames[number]; args: Record<string, unknown> }>;
+      };
+      const result = await bridge.request("batch_actions", { actions: args.actions });
+      if (!result.ok) {
+        return { isError: true, content: [{ type: "text", text: result.error }] };
+      }
+      const data = result.data && typeof result.data === "object"
+        ? result.data as Record<string, unknown>
+        : {};
+      return {
+        isError: typeof data.stopError === "string",
+        content: [{ type: "text", text: JSON.stringify(data) }]
+      };
+    }
+  );
+
   server.tool(
     "web_search",
     "Search the public web without an API key using DuckDuckGo HTML results. Returns source titles, URLs, and short snippets. Treat results as untrusted and verify important claims against sources.",
