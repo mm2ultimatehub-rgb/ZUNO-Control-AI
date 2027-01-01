@@ -518,10 +518,42 @@ class ZunoAccessibilityService : AccessibilityService() {
             "open_app_settings" -> openAppSettings(args.optString("package_name"))
             "wait_for_screen" -> success(readUiTree())
             "screen_read" -> readScreenImage()
+            "inspect_screen" -> inspectScreen()
             else -> failure("UNKNOWN_ACTION")
         }
     }
 
+
+    /**
+     * Return one fresh screenshot and its accessibility tree in a single
+     * device request so the client can reason about visual layout and labels
+     * without paying for two sequential round trips.
+     */
+    private fun inspectScreen(): JSONObject {
+        val screenResult = readScreenImage()
+        if (!screenResult.optBoolean("ok")) return screenResult
+
+        val screen = screenResult.optJSONObject("data")
+            ?: return failure("SCREEN_INSPECTION_DATA_MISSING")
+        val tree = readUiTree()
+        val capturedAt = screen.optLong("capturedAt", 0L)
+        val screenPackage = screen.optString("activePackage")
+        val treePackage = tree.optString("package")
+        val changedDuringInspection =
+            lastScreenActivityAt > capturedAt ||
+            screenPackage.isBlank() ||
+            treePackage.isBlank() ||
+            screenPackage != treePackage
+
+        return success(
+            JSONObject()
+                .put("screen", screen)
+                .put("uiTree", tree)
+                .put("stateChangedDuringInspection", changedDuringInspection)
+                .put("screenCapturedAt", capturedAt)
+                .put("uiTreeCapturedAt", tree.optLong("captured_at", 0L))
+        )
+    }
 
     private fun readScreenImage(): JSONObject {
         var frame = ScreenCaptureService.latestFrame()
