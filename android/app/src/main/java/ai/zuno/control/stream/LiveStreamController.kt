@@ -35,8 +35,7 @@ class LiveStreamController(
     private val permissionData: Intent,
     private val onSignal: (JSONObject) -> Unit,
     private val onState: (String) -> Unit,
-    private val width: Int = 960,
-    private val height: Int = 540,
+    private val maxCaptureSide: Int = 960,
     private val fps: Int = 15
 ) {
     private val closed = AtomicBoolean(false)
@@ -69,6 +68,13 @@ class LiveStreamController(
                 peer = checkNotNull(factory).createPeerConnection(configuration, observer)
                 val videoSource = checkNotNull(factory).createVideoSource(true)
                 source = videoSource
+                val metrics = context.resources.displayMetrics
+                val sourceWidth = metrics.widthPixels.coerceAtLeast(2)
+                val sourceHeight = metrics.heightPixels.coerceAtLeast(2)
+                val scale = minOf(1.0, maxCaptureSide.toDouble() / maxOf(sourceWidth, sourceHeight).toDouble())
+                val captureWidth = ((sourceWidth * scale).toInt().coerceAtLeast(2) / 2) * 2
+                val captureHeight = ((sourceHeight * scale).toInt().coerceAtLeast(2) / 2) * 2
+                videoSource.adaptOutputFormat(captureWidth, captureHeight, fps.coerceIn(5, 30))
                 track = checkNotNull(factory).createVideoTrack("zuno-screen", videoSource)
                 val sender = checkNotNull(peer).addTrack(checkNotNull(track), listOf("zuno-screen"))
                 val senderParameters = sender.parameters
@@ -88,7 +94,7 @@ class LiveStreamController(
                 })
                 capturer = screenCapturer
                 screenCapturer.initialize(helper, context.applicationContext, videoSource.capturerObserver)
-                screenCapturer.startCapture(width.coerceAtLeast(2), height.coerceAtLeast(2), fps.coerceIn(5, 30))
+                screenCapturer.startCapture(captureWidth, captureHeight, fps.coerceIn(5, 30))
                 onState("capturing")
                 createOffer()
             } catch (error: Exception) {
