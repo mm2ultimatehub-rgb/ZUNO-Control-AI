@@ -646,18 +646,23 @@ class ZunoAccessibilityService : AccessibilityService() {
         val approvedUntil = approvedHighImpactActions.remove(key)
         if (approvedUntil != null && approvedUntil >= now) return false
         if (pendingHighImpactApprovals.add(key)) {
-            floatingBot?.showApproval(label) { allowed ->
-                pendingHighImpactApprovals.remove(key)
-                if (allowed) {
-                    approvedHighImpactActions[key] = System.currentTimeMillis() + 15_000L
-                    BridgeUiState.update("Tek seferlik izin verildi · işlemi yeniden dene")
+            mainHandler.post {
+                val bot = floatingBot
+                if (bot == null) {
+                    pendingHighImpactApprovals.remove(key)
+                    BridgeUiState.update("Onay merkezi hazır değil · işlem engellendi")
                 } else {
-                    approvedHighImpactActions.remove(key)
-                    BridgeUiState.update("İşlem reddedildi · ZUNO devam etmeyecek")
+                    bot.showApproval(label) { allowed ->
+                        pendingHighImpactApprovals.remove(key)
+                        if (allowed) {
+                            approvedHighImpactActions[key] = System.currentTimeMillis() + 15_000L
+                            BridgeUiState.update("Tek seferlik izin verildi · işlemi yeniden dene")
+                        } else {
+                            approvedHighImpactActions.remove(key)
+                            BridgeUiState.update("İşlem reddedildi · ZUNO devam etmeyecek")
+                        }
+                    }
                 }
-            } ?: run {
-                pendingHighImpactApprovals.remove(key)
-                BridgeUiState.update("Onay merkezi hazır değil · işlem engellendi")
             }
         }
         return true
