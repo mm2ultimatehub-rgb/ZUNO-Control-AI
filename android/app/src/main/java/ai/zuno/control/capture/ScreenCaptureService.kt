@@ -181,7 +181,8 @@ class ScreenCaptureService : Service() {
             val currentImage = source.acquireLatestImage() ?: return
             image = currentImage
             val now = System.currentTimeMillis()
-            if (now - lastFrameProcessedAt.get() < FRAME_INTERVAL_MS) return
+            val frameInterval = if (gameModeEnabled) GAME_FRAME_INTERVAL_MS else NORMAL_FRAME_INTERVAL_MS
+            if (now - lastFrameProcessedAt.get() < frameInterval) return
             lastFrameProcessedAt.set(now)
 
             val plane = currentImage.planes.firstOrNull() ?: return
@@ -201,7 +202,8 @@ class ScreenCaptureService : Service() {
                 Bitmap.Config.ARGB_8888
             )
             paddedBitmap.copyPixelsFromBuffer(buffer)
-            val scale = min(1f, MAX_IMAGE_SIDE.toFloat() / max(width, height).toFloat())
+            val maxImageSide = if (gameModeEnabled) GAME_MAX_IMAGE_SIDE else NORMAL_MAX_IMAGE_SIDE
+            val scale = min(1f, maxImageSide.toFloat() / max(width, height).toFloat())
             val cropAndScale = Matrix().apply { setScale(scale, scale) }
             // Crop row-stride padding and resize in one bitmap operation to reduce peak memory.
             val outputBitmap = Bitmap.createBitmap(
@@ -216,16 +218,18 @@ class ScreenCaptureService : Service() {
             encodedBitmap = outputBitmap
 
             val output = ByteArrayOutputStream()
-            outputBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
+            val jpegQuality = if (gameModeEnabled) GAME_JPEG_QUALITY else NORMAL_JPEG_QUALITY
+            val maxFrameBytes = if (gameModeEnabled) GAME_MAX_FRAME_BYTES else NORMAL_MAX_FRAME_BYTES
+            outputBitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, output)
             var bytes = output.toByteArray()
 
-            if (bytes.size > MAX_FRAME_BYTES) {
+            if (bytes.size > maxFrameBytes) {
                 output.reset()
                 outputBitmap.compress(Bitmap.CompressFormat.JPEG, 45, output)
                 bytes = output.toByteArray()
             }
 
-            if (bytes.size <= MAX_FRAME_BYTES) {
+            if (bytes.size <= maxFrameBytes) {
                 latestCapturedFrame = CapturedFrame(
                     Base64.encodeToString(bytes, Base64.NO_WRAP),
                     System.currentTimeMillis()
@@ -351,10 +355,19 @@ class ScreenCaptureService : Service() {
         private const val ACTION_STOP = "ai.zuno.control.capture.STOP"
         private const val CHANNEL_ID = "zuno_screen_capture"
         private const val NOTIFICATION_ID = 4201
-        private const val MAX_IMAGE_SIDE = 1440
-        private const val MAX_FRAME_BYTES = 1_500_000
-        private const val JPEG_QUALITY = 68
-        private const val FRAME_INTERVAL_MS = 350L
+        private const val NORMAL_MAX_IMAGE_SIDE = 1440
+        private const val NORMAL_MAX_FRAME_BYTES = 1_500_000
+        private const val NORMAL_JPEG_QUALITY = 68
+        private const val NORMAL_FRAME_INTERVAL_MS = 350L
+        private const val GAME_MAX_IMAGE_SIDE = 960
+        private const val GAME_MAX_FRAME_BYTES = 700_000
+        private const val GAME_JPEG_QUALITY = 48
+        private const val GAME_FRAME_INTERVAL_MS = 160L
+        @Volatile private var gameModeEnabled = false
+
+        fun setGameMode(enabled: Boolean) {
+            gameModeEnabled = enabled
+        }
         private const val MAX_FRAME_AGE_MS = 3_000L
 
         private data class CapturedFrame(val data: String, val capturedAt: Long)

@@ -2,7 +2,7 @@
 
 Native Android companion and authenticated MCP host for research, app navigation, downloads, file opening, and owner-approved device actions.
 
-Current development version: **0.6.0**.
+Current development version: **0.8.0**.
 
 ## Architecture
 
@@ -21,10 +21,11 @@ Current development version: **0.6.0**.
 - Download HTTPS files to Android Downloads using the system DownloadManager; check progress and open completed files.
 - Start the Android system installer for a completed APK. Unknown-source permission and final installation confirmation remain explicit Android user actions.
 - Tap, swipe, long-press, type into non-password fields, and navigate Back. Gesture completion is checked before success is reported.
+- Game mode captures smaller frames every 160 ms and supports paired simultaneous touches for movement plus aim/attack controls.
 
 ## Owner permissions and safety
 
-The owner must enable Android Accessibility and approve each screen-capture session. Microphone listening is tap-to-talk. ZUNO does not read password fields or editable values from the UI tree. It cannot silently grant Android permissions, bypass the package installer, or approve an installation. Game interaction is experimental and depends on the game's controls, rendering, network latency, and anti-cheat restrictions.
+The owner must enable Android Accessibility and approve each screen-capture session. Microphone listening is tap-to-talk. ZUNO does not read password fields or editable values from the UI tree. It cannot silently grant Android permissions, bypass the package installer, or approve an installation. Game interaction is experimental. Game mode reduces screenshot size and capture interval and can send two simultaneous touch paths, but it is not 60 FPS remote play; model/network latency and game anti-cheat still limit reaction speed.
 
 ## Build and run
 
