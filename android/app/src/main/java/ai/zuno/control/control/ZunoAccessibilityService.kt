@@ -538,12 +538,12 @@ class ZunoAccessibilityService : AccessibilityService() {
             ?: return failure("SCREEN_INSPECTION_DATA_MISSING")
         val tree = readUiTree()
         val capturedAt = screen.optLong("capturedAt", 0L)
-        val screenPackage = screen.optString("activePackage")
-        val treePackage = tree.optString("package")
+        val screenPackage = screen.opt("activePackage") as? String
+        val treePackage = tree.opt("package") as? String
         val changedDuringInspection =
             lastScreenActivityAt > capturedAt ||
-            screenPackage.isBlank() ||
-            treePackage.isBlank() ||
+            screenPackage.isNullOrBlank() ||
+            treePackage.isNullOrBlank() ||
             screenPackage != treePackage
 
         return success(
