@@ -19,6 +19,9 @@ The Android pairing secret and the AI-client secret must be different. Never pas
 - `screen_read` returns the newest available screenshot from an Android screen-sharing session approved by the device owner. When the next frame is not ready, Android polls asynchronously for up to 400 ms (250 ms in game mode), keeping the main UI thread free.
 - `inspect_screen` returns a fresh screenshot and the redacted accessibility tree in one device request, avoiding a separate round trip for each.
 - `screen_watch` asks the phone to collect 2–4 unique, timestamped frames locally in the background (2 by default to minimize response size) and returns them in one device round trip. This removes repeated request/response overhead between individual frames. It remains a bounded frame burst, not a continuous video stream.
+- `start_live_stream` creates a one-viewer, short-lived WebRTC session and asks Android to show the system screen-sharing consent prompt. After approval, the app publishes a hardware-encoded H.264 screen track to the returned browser viewer URL.
+- `stop_live_stream` closes the peer session and invalidates the one-time viewer URL. The browser viewer is video-only; it does not bypass the existing Android Accessibility approval checks or provide remote input by itself.
+- WebRTC currently uses STUN for initial connectivity. Some mobile networks and restrictive NATs require TURN; those networks may fail to connect until a TURN service is configured.
 
 Start screen sharing on the Android device before calling any screen tool. Stop sharing when visual inspection is no longer needed.
 
