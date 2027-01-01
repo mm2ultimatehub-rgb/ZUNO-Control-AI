@@ -120,8 +120,13 @@ MCP server:
 
 ## Implementation sequence
 
-- [ ] Phase 0 — baseline and regression tests: record current capture latency,
-      screenshot freshness, reconnect behavior, action safety, and APK build.
+- [x] Phase 0 — baseline inspection: documented the existing 250/140 ms JPEG capture
+      path, authenticated WebSocket bridge, Accessibility executor, and build workflow.
+- [x] Phase 0.5 — capture pipeline improvement: added balanced/responsive/game
+      profiles, reusable source/output bitmaps, capture FPS/encode/size counters, and
+      unit tests for profile mapping.
+- [ ] Phase 0 validation — run Android unit tests, MCP TypeScript build, and physical
+      device capture benchmarks for all three profiles.
 - [ ] Phase 1 — protocol: add versioned authenticated offer/answer/ICE messages and
       unit tests for malformed, stale, oversized, and cross-session messages.
 - [ ] Phase 2 — Android proof of concept: establish a WebRTC peer and display a
