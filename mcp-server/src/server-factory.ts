@@ -100,7 +100,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   const batchActionNames = [
     "tap", "tap_at", "swipe", "long_press", "type_text",
     "press_back", "open_app", "open_app_settings", "open_url", "open_google",
-    "google_search", "set_game_mode", "game_touch"
+    "google_search", "set_game_mode", "set_capture_profile", "game_touch"
   ] as const;
 
   server.tool(
