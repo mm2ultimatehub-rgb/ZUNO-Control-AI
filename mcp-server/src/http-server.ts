@@ -5,6 +5,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { DeviceBridge } from "./device-bridge.js";
 import { createZunoMcpServer } from "./server-factory.js";
+import { STREAM_VIEWER_HTML } from "./stream-viewer.js";
 
 type Session = {
   server: ReturnType<typeof createZunoMcpServer>;
@@ -171,6 +172,18 @@ const httpServer = createServer(async (req, res) => {
     if (await handleOAuthRequest(req, res, path)) return;
   } catch (error) {
     respond(res, 500, error instanceof Error ? error.message : "OAUTH_INTERNAL_ERROR");
+    return;
+  }
+
+  if (req.method === "GET" && path === "/stream-viewer") {
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store, max-age=0",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss: ws:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'"
+    });
+    res.end(STREAM_VIEWER_HTML);
     return;
   }
 
