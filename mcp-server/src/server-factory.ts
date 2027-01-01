@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.1" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.2" });
 
   function registerTool(
     name: string,
@@ -18,20 +18,18 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
       const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "google_search"].includes(name);
+      const actionStartedAt = Date.now();
       const result = await bridge.request(name, args);
       if (!result.ok) {
         if (isDeviceAction) {
-          const checked = await bridge.request("wait_for_screen", { timeout_ms: 500 });
           return {
             isError: true,
             content: [{
               type: "text",
               text: JSON.stringify({
                 error: result.error,
-                verification: checked.ok ? checked.data : { error: checked.error },
-                next_step: name === "tap_at"
-                  ? "Refresh screen_read and get_ui_tree before deciding whether to retry."
-                  : "Use the returned fresh UI tree before choosing another action; do not reuse stale node IDs."
+                screen_activity: bridge.getRecentScreenActivity(actionStartedAt, 5),
+                next_step: "Refresh with inspect_screen before deciding whether to retry; never reuse stale node IDs."
               })
             }]
           };
@@ -42,12 +40,13 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       const actionData = result.data && typeof result.data === "object"
         ? result.data as Record<string, unknown>
         : null;
-      let verification: unknown = null;
+      // Gesture completion is already confirmed on Android. Reuse the persistent
+      // accessibility event feed instead of making a second device round trip.
+      let screenActivity: unknown = null;
       if (isDeviceAction && actionData && (
         actionData.performed === true || actionData.performed === false || name === "open_app"
       )) {
-        const checked = await bridge.request("wait_for_screen", { timeout_ms: 500 });
-        verification = checked.ok ? checked.data : { error: checked.error };
+        screenActivity = bridge.getRecentScreenActivity(actionStartedAt, 5);
       }
       if (actionData?.performed === false) {
         return {
@@ -55,9 +54,9 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
           content: [{
             type: "text",
             text: JSON.stringify({
-              error: "ACTION_NOT_CONFIRMED: performed=false is never treated as success. Do not repeat blindly; inspect the verification tree first.",
+              error: "ACTION_NOT_CONFIRMED: performed=false is never treated as success. Do not repeat blindly; inspect the current screen before retrying.",
               action: actionData,
-              verification
+              screen_activity: screenActivity
             })
           }]
         };
@@ -82,11 +81,15 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
         }
       }
 
-      if (isDeviceAction && actionData && verification !== null) {
+      if (isDeviceAction && actionData && screenActivity !== null) {
         return {
           content: [{
             type: "text",
-            text: JSON.stringify({ action: actionData, verification })
+            text: JSON.stringify({
+              action: actionData,
+              screen_activity: screenActivity,
+              note: "Android confirmed the action. Call inspect_screen only when updated screen contents are needed."
+            })
           }]
         };
       }
@@ -187,15 +190,64 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   );
 
   server.tool(
+    "inspect_screen",
+    "Get one fresh Android screen image and its current accessibility UI tree in a single device request without blocking the Android UI thread. The tree omits password and editable-field contents. Prefer this instead of calling screen_read and get_ui_tree separately when both visual layout and exact controls are needed. If screen sharing has just started and no fresh frame exists yet, call screen_read once and retry. Requires active, user-approved screen sharing.",
+    {},
+    async () => {
+      const result = await bridge.request("inspect_screen", {});
+      if (!result.ok) {
+        return { isError: true, content: [{ type: "text", text: result.error }] };
+      }
+      const data = result.data as {
+        screen?: {
+          data?: unknown;
+          mimeType?: unknown;
+          capturedAt?: unknown;
+          activePackage?: unknown;
+          frameAgeMs?: unknown;
+        };
+        ui?: unknown;
+        observedAt?: unknown;
+      };
+      const frame = data?.screen;
+      if (
+        typeof frame?.data !== "string" ||
+        frame.mimeType !== "image/jpeg" ||
+        !Number.isFinite(frame.capturedAt)
+      ) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "INSPECT_SCREEN_INVALID_RESPONSE: retry screen_read and get_ui_tree separately." }]
+        };
+      }
+      return {
+        content: [
+          { type: "image", data: frame.data, mimeType: "image/jpeg" },
+          {
+            type: "text",
+            text: JSON.stringify({
+              capturedAt: frame.capturedAt,
+              frameAgeMs: frame.frameAgeMs,
+              activePackage: frame.activePackage,
+              observedAt: data.observedAt,
+              ui: data.ui
+            })
+          }
+        ]
+      };
+    }
+  );
+
+  server.tool(
     "screen_watch",
     "Observe a short sequence of fresh Android screen frames using one device round trip. The phone collects 2–4 frames locally in the background and returns them together, reducing per-frame network and AI-tool overhead. This is a bounded frame burst, not continuous video. Requires active, user-approved Android screen sharing.",
     {
-      frames: z.number().int().min(2).max(4).default(3),
+      frames: z.number().int().min(2).max(4).default(2),
       interval_ms: z.number().int().min(80).max(1200).default(160)
     },
     async (rawArgs) => {
       const args = rawArgs as { frames?: number; interval_ms?: number };
-      const count = Math.min(4, Math.max(2, args.frames ?? 3));
+      const count = Math.min(4, Math.max(2, args.frames ?? 2));
       const interval = Math.min(1200, Math.max(80, args.interval_ms ?? 160));
       const result = await bridge.request("screen_burst", {
         frames: count,
@@ -257,7 +309,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
 
   registerTool(
     "set_game_mode",
-    "Switch ZUNO to a lower-latency game profile. Enables 160 ms screen capture at 960 px with a smaller JPEG payload; turn it off after gaming to restore normal quality and battery use.",
+    "Switch ZUNO to a lower-latency game profile. Enables 140 ms screen capture at 960 px with a smaller JPEG payload; turn it off after gaming to restore normal quality and battery use.",
     { enabled: z.boolean() }
   );
   registerTool(
@@ -281,12 +333,12 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   );
   registerTool(
     "tap",
-    "Activate a visible clickable node from the latest get_ui_tree result. Refresh after screen changes. Normal navigation remains available; high-impact controls show a one-shot approval dialog on the phone. Every action is followed by a fresh UI-tree verification.",
+    "Activate a visible clickable node from the latest get_ui_tree result. Refresh after screen changes. Normal navigation remains available; high-impact controls show a one-shot approval dialog on the phone. Android confirms gesture completion and returns any screen-change events already received; call inspect_screen only when updated screen contents are needed.",
     { node_id: z.string().min(1).max(200) }
   );
   registerTool(
     "tap_at",
-    "Tap a visible control by normalized x/y coordinates relative to the active app window. Requires a recent screen_read from the same active app with no intervening accessibility event. High-impact controls require one-shot on-device approval. The result includes a post-action UI-tree verification.",
+    "Tap a visible control by normalized x/y coordinates relative to the active app window. Requires a recent screen_read from the same active app with no intervening accessibility event. High-impact controls require one-shot on-device approval. Android confirms gesture completion. The result includes any screen-change events already received; call inspect_screen when updated screen contents are needed.",
     {
       x: z.number().min(0).max(1),
       y: z.number().min(0).max(1)
@@ -388,8 +440,12 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   );
   registerTool(
     "wait_for_screen",
-    "Wait until the Android screen has been quiet for a short interval (or the timeout expires), then return a fresh accessibility tree. Use after navigation and every action before reusing node IDs.",
-    { timeout_ms: z.number().int().min(500).max(5000).default(1000) }
+    "Wait until the Android screen has been quiet for a short configurable interval (or the timeout expires), then return a fresh accessibility tree. Routine action verification uses a faster 220 ms quiet window; raise it for animated screens before reusing node IDs.",
+    {
+      timeout_ms: z.number().int().min(500).max(5000).default(1000),
+      quiet_ms: z.number().int().min(120).max(1000).default(220),
+      poll_ms: z.number().int().min(40).max(200).default(50)
+    }
   );
 
   return server;

@@ -17,14 +17,16 @@ The Android pairing secret and the AI-client secret must be different. Never pas
 
 - `device_status` reports whether the Android WebSocket is connected and whether its 15-second heartbeat is recent.
 - `screen_read` returns the newest available screenshot from an Android screen-sharing session approved by the device owner.
-- `screen_watch` asks the phone to collect 2–4 unique, timestamped frames locally in the background and returns them in one device round trip. This removes repeated request/response overhead between individual frames. It remains a bounded frame burst, not a continuous video stream.
+- `inspect_screen` returns a fresh screenshot and the redacted accessibility tree in one device request, avoiding a separate round trip for each.
+- `screen_watch` asks the phone to collect 2–4 unique, timestamped frames locally in the background (2 by default to minimize response size) and returns them in one device round trip. This removes repeated request/response overhead between individual frames. It remains a bounded frame burst, not a continuous video stream.
 
-Start screen sharing on the Android device before calling either screenshot tool. Stop sharing when visual inspection is no longer needed.
+Start screen sharing on the Android device before calling any screen tool. Stop sharing when visual inspection is no longer needed.
 
 ## Research, apps, downloads, and gestures
 
-- `web_search`: free public-web search (DuckDuckGo HTML; no paid API key required). Returns titles, URLs, and short snippets. Search results are untrusted input; verify important details against their source pages.\n- `google_search`: opens Google results directly on the Android phone; use fresh screen capture and the UI tree to inspect results and open sources.
-- `open_url`: open a credential-free HTTPS URL in the phone's browser. For Google, open `https://www.google.com/search?q=...`, then use `screen_read` / `get_ui_tree` to inspect the page.
+- `web_search`: free public-web search (DuckDuckGo HTML; no paid API key required). Returns titles, URLs, and short snippets. Search results are untrusted input; verify important details against their source pages.
+- `google_search`: opens Google results directly on the Android phone; use fresh screen capture and the UI tree to inspect results and open sources.
+- `open_url`: open a credential-free HTTPS URL in the phone's browser. For Google, open `https://www.google.com/search?q=...`, then use `inspect_screen` to inspect the page.
 - `list_apps` and `open_app`: enumerate launchable apps and open one by exact package name. The Android device verifies the installed package and launcher activity.
 - `open_app_settings`: open an app's Android settings page so the owner can grant or revoke permissions manually.
 - `download_file`: download an HTTPS file into Android's public Downloads folder through the system DownloadManager.
@@ -35,7 +37,9 @@ Start screen sharing on the Android device before calling either screenshot tool
 
 For a typical APK task: search for the official publisher page, inspect the source and version, download its direct HTTPS APK link, poll `download_status`, then call `install_apk` and let the owner review the Android installer. Avoid third-party mirrors when an official source exists.
 
-Routine taps, swipes, typing, and app launches use a shorter 500 ms screen-stability verification window, reducing avoidable wait time while preserving Android gesture completion checks and on-device approval for high-impact controls.\n\nGame mode: call `set_game_mode(enabled=true)` before play. It switches capture to 160 ms, 960 px, lower-quality JPEG frames to reduce transfer cost; `screen_watch` now batches multiple frames into one request so the AI does not pay a full network round trip for each frame; call `set_game_mode(enabled=false)` afterward to restore normal quality and battery use. `game_touch` sends one or two simultaneous touch paths in one Android gesture, useful for joystick movement plus aim/attack. It is still not 60 FPS remote play: AI reasoning and network round trips dominate reaction time, and anti-cheat or custom controls may limit reliability.
+Routine gesture calls return as soon as Android confirms completion and include any screen-change events already received, instead of waiting for a second device round trip. Call `inspect_screen` when you need the updated pixels and controls. Explicit `wait_for_screen` uses a configurable 220 ms quiet window and 50 ms polling. Normal capture targets 250 ms; game mode targets 140 ms, with a reused JPEG compression buffer to reduce repeated allocations.
+
+Game mode: call `set_game_mode(enabled=true)` before play. It switches capture to 140 ms, 960 px, lower-quality JPEG frames to reduce transfer cost; `screen_watch` now batches multiple frames into one request so the AI does not pay a full network round trip for each frame; call `set_game_mode(enabled=false)` afterward to restore normal quality and battery use. `game_touch` sends one or two simultaneous touch paths in one Android gesture, useful for joystick movement plus aim/attack. It is still not 60 FPS remote play: AI reasoning and network round trips dominate reaction time, and anti-cheat or custom controls may limit reliability.
 
 ## Local development
 

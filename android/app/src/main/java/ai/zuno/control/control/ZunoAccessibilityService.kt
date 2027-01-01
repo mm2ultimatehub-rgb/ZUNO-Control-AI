@@ -306,7 +306,9 @@ class ZunoAccessibilityService : AccessibilityService() {
 
         if (action == "wait_for_screen") {
             val timeout = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
-            scheduleStableScreenResponse(timeout, actionTask)
+            val quiet = args.optLong("quiet_ms", 220L).coerceIn(120L, 1000L)
+            val poll = args.optLong("poll_ms", 50L).coerceIn(40L, 200L)
+            scheduleStableScreenResponse(timeout, quiet, poll, actionTask)
         } else if (action == "screen_burst") {
             // Collect frames away from the main thread so capture never blocks UI or gestures.
             Thread({
@@ -333,11 +335,11 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     private fun captureScreenBurst(args: JSONObject): JSONObject {
-        val requested = args.optInt("frames", 3).coerceIn(2, 4)
+        val requested = args.optInt("frames", 2).coerceIn(2, 4)
         val intervalMs = args.optLong("interval_ms", 160L).coerceIn(80L, 1200L)
         val frames = JSONArray()
         var previousAt = -1L
-        val deadline = System.currentTimeMillis() + (requested * (intervalMs + 400L))
+        val deadline = System.currentTimeMillis() + (requested * (intervalMs + 250L))
         while (frames.length() < requested && System.currentTimeMillis() < deadline) {
             val current = ScreenCaptureService.latestFrame()
             if (current != null && current.second > previousAt) {
@@ -371,6 +373,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             "set_game_mode" -> setGameMode(args.optBoolean("enabled", false))
             "game_touch" -> gameTouch(args)
             "get_ui_tree" -> success(readUiTree())
+            "inspect_screen" -> inspectScreen()
             "list_apps" -> listApps()
             "open_url" -> openUrl(args.optString("url"))
             "google_search" -> googleSearch(args.optString("query"))
@@ -397,17 +400,19 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
 
-    private fun readScreenImage(): JSONObject {
+    private fun readScreenImage(waitForFresh: Boolean = true): JSONObject {
         var frame = ScreenCaptureService.latestFrame()
-        for (attempt in 0 until 3) {
-            val age = frame?.let { System.currentTimeMillis() - it.second } ?: Long.MAX_VALUE
-            if (frame != null && age in 0..2_500L) break
-            if (attempt < 2) {
-                try { Thread.sleep(100L) } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return failure("SCREEN_READ_INTERRUPTED")
+        if (waitForFresh) {
+            for (attempt in 0 until 3) {
+                val age = frame?.let { System.currentTimeMillis() - it.second } ?: Long.MAX_VALUE
+                if (frame != null && age in 0..2_500L) break
+                if (attempt < 2) {
+                    try { Thread.sleep(100L) } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return failure("SCREEN_READ_INTERRUPTED")
+                    }
+                    frame = ScreenCaptureService.latestFrame()
                 }
-                frame = ScreenCaptureService.latestFrame()
             }
         }
         val current = frame ?: return failure(
@@ -435,20 +440,41 @@ class ZunoAccessibilityService : AccessibilityService() {
         )
     }
 
-    private fun scheduleStableScreenResponse(timeoutMs: Long, action: () -> Unit) {
+    private fun inspectScreen(): JSONObject {
+        // The combined inspection endpoint never blocks the Android main thread waiting for a new capture.
+        val screenResult = readScreenImage(waitForFresh = false)
+        if (!screenResult.optBoolean("ok")) return screenResult
+        val screenData = screenResult.optJSONObject("data")
+            ?: return failure("SCREEN_FRAME_UNAVAILABLE")
+        val uiTree = readUiTree()
+        return success(
+            JSONObject()
+                .put("screen", screenData)
+                .put("ui", uiTree)
+                .put("observedAt", System.currentTimeMillis())
+        )
+    }
+
+    private fun scheduleStableScreenResponse(
+        timeoutMs: Long,
+        quietMs: Long,
+        pollMs: Long,
+        action: () -> Unit
+    ) {
         val deadline = System.currentTimeMillis() + timeoutMs
         val check = object : Runnable {
             override fun run() {
                 val now = System.currentTimeMillis()
                 val quietFor = now - lastScreenActivityAt
-                if (quietFor >= 350L || now >= deadline) {
+                if (quietFor >= quietMs || now >= deadline) {
                     action()
                 } else {
-                    mainHandler.postDelayed(this, 120L)
+                    val remaining = (deadline - now).coerceAtLeast(1L)
+                    mainHandler.postDelayed(this, minOf(pollMs, remaining))
                 }
             }
         }
-        mainHandler.postDelayed(check, 250L)
+        mainHandler.postDelayed(check, minOf(100L, pollMs))
     }
 
     private fun readUiTree(): JSONObject {
@@ -856,7 +882,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         return success(
             JSONObject()
                 .put("enabled", enabled)
-                .put("capture_interval_ms", if (enabled) 160 else 350)
+                .put("capture_interval_ms", if (enabled) 140 else 250)
                 .put("max_image_side", if (enabled) 960 else 1440)
         )
     }
