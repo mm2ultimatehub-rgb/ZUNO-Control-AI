@@ -28,7 +28,8 @@ export class LiveStreamSessions {
   constructor(
     private readonly ttlMs = 60_000,
     private readonly maxSessions = 4,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly activeTtlMs = 30 * 60_000
   ) {}
 
   create(): NewLiveStreamSession {
@@ -62,6 +63,7 @@ export class LiveStreamSessions {
     }
     session.viewer = viewer;
     session.viewerClaimed = true;
+    session.expiresAt = this.now() + this.activeTtlMs;
     for (const pending of session.pendingSignals.splice(0)) viewer.send(pending);
     return true;
   }
