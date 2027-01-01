@@ -218,7 +218,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
 
   registerTool(
     "screen_read",
-    "Capture and return the newest available Android screen image. Call this whenever visual details are needed; call it again after navigation, scrolling, typing, or waiting for an animation. For a short sequence of rapidly changing screens, use screen_watch. Requires the user-approved Android screen-sharing session.",
+    "Capture and return the newest available Android screen image. Waits for a fresh frame using non-blocking Android looper polling, so gestures and Accessibility events remain responsive while capture catches up. Call after navigation, scrolling, typing, or animation; for visual layout and controls together, prefer inspect_screen. Requires user-approved Android screen sharing.",
     {}
   );
 
