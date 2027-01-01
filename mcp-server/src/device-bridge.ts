@@ -148,8 +148,7 @@ export class DeviceBridge {
       });
       const stopViewerSession = () => {
         this.liveStreams.detachViewer(sessionId, viewer);
-        this.socket?.send(JSON.stringify({ type: "stream_stop", session_id: sessionId }));
-        this.liveStreams.close(sessionId);
+        this.closeLiveStreamSession(sessionId);
       };
       viewer.on("close", stopViewerSession);
       viewer.on("error", stopViewerSession);
