@@ -917,7 +917,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         if ((approvedAppSessions[packageName] ?: 0L) > now) return
         if ((deniedAppAccessUntil[packageName] ?: 0L) > now) return
         if (!pendingAppAccessApprovals.add(packageName)) return
-+
+
         mainHandler.post {
             val bot = floatingBot
             if (bot == null) {
