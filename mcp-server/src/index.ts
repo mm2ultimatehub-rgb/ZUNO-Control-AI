@@ -22,7 +22,7 @@ if (allowedPackages.size === 0) {
 const bridge = new DeviceBridge(token, host, port);
 await bridge.start();
 
-const server = createZunoMcpServer(bridge, allowedPackages);
+const server = createZunoMcpServer(bridge);
 await server.connect(new StdioServerTransport());
 
 async function shutdown() {
