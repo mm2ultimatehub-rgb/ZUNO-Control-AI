@@ -27,6 +27,8 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ZunoAccessibilityService : AccessibilityService() {
     private val httpClient by lazy {
@@ -41,6 +43,8 @@ class ZunoAccessibilityService : AccessibilityService() {
     @Volatile private var reconnectToken: String? = null
     @Volatile private var reconnectAttempts = 0
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val gestureCallbackThread by lazy { android.os.HandlerThread("ZunoGestureCallbacks").also { it.start() } }
+    private val gestureCallbackHandler by lazy { Handler(gestureCallbackThread.looper) }
     private val reconnectRunnable = Runnable {
         val url = reconnectUrl
         val token = reconnectToken
@@ -310,6 +314,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             "install_apk" -> installApk(args.optLong("download_id", -1L))
             "tap" -> tapNode(args.optString("node_id"))
             "tap_at" -> tapAt(args)
+            "long_press" -> longPress(args)
             "swipe" -> swipe(args)
             "type_text" -> typeText(args.optString("text"))
             "press_back" -> if (performGlobalAction(GLOBAL_ACTION_BACK)) {
@@ -499,15 +504,15 @@ class ZunoAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 80L))
             .build()
-        val accepted = dispatchGesture(gesture, null, null)
-        if (!accepted) return failure("GESTURE_NOT_ACCEPTED: Android rejected the coordinate gesture.")
+        if (!dispatchGestureAndWait(gesture, 2200L)) {
+            return failure("GESTURE_NOT_COMPLETED: Android did not confirm the coordinate tap.")
+        }
         return success(
             JSONObject()
                 .put("method", "coordinate_gesture")
                 .put("accepted", true)
-                .put("performed", false)
+                .put("performed", true)
                 .put("verification_required", true)
-                .put("message", "Gesture queued by Android; completion is not confirmed. Call wait_for_screen and inspect the result before deciding whether to retry.")
         )
     }
 
@@ -662,6 +667,63 @@ class ZunoAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private fun dispatchGestureAndWait(gesture: GestureDescription, timeoutMs: Long = 2500L): Boolean {
+        val latch = CountDownLatch(1)
+        val completed = AtomicBoolean(false)
+        val accepted = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription) {
+                    completed.set(true)
+                    latch.countDown()
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription) {
+                    latch.countDown()
+                }
+            },
+            gestureCallbackHandler
+        )
+        if (!accepted) return false
+        return try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS) && completed.get()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    private fun longPress(args: JSONObject): JSONObject {
+        val x = args.optDouble("x", Double.NaN)
+        val y = args.optDouble("y", Double.NaN)
+        if (!x.isFinite() || !y.isFinite() || x !in 0.0..1.0 || y !in 0.0..1.0) {
+            return failure("INVALID_COORDINATES")
+        }
+        val root = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+        val bounds = Rect()
+        root.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return failure("ACTIVE_WINDOW_BOUNDS_UNAVAILABLE")
+        val px = bounds.left + (x * (bounds.width() - 1)).toInt()
+        val py = bounds.top + (y * (bounds.height() - 1)).toInt()
+        val target = findClickableNodeAt(root, px, py, 0)
+        if (target != null && (isHighImpactControl(target) || hasHighImpactLabelInAncestors(target))) {
+            val label = nodeActionLabel(target)
+            val key = highImpactKey(root.packageName?.toString(), label, target)
+            if (requestHighImpactApproval(key, label)) {
+                return failure("USER_CONFIRMATION_REQUIRED: approve this one long-press action on the phone, then retry.")
+            }
+        }
+        val duration = args.optLong("duration_ms", 700L).coerceIn(500L, 1800L)
+        val path = Path().apply { moveTo(px.toFloat(), py.toFloat()) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
+            .build()
+        if (!dispatchGestureAndWait(gesture, duration + 1200L)) {
+            return failure("GESTURE_NOT_COMPLETED: Android did not confirm the long press.")
+        }
+        return success(JSONObject().put("performed", true).put("method", "long_press"))
+    }
+
     private fun swipe(args: JSONObject): JSONObject {
         val normalized = listOf(
             args.optDouble("start_x", Double.NaN),
@@ -701,9 +763,10 @@ class ZunoAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
             .build()
-        val accepted = dispatchGesture(gesture, null, null)
-        if (!accepted) return failure("GESTURE_NOT_ACCEPTED: Android rejected the swipe.")
-        return success(JSONObject().put("accepted", true).put("performed", false).put("verification_required", true))
+        if (!dispatchGestureAndWait(gesture, duration + 1200L)) {
+            return failure("GESTURE_NOT_COMPLETED: Android did not confirm the swipe.")
+        }
+        return success(JSONObject().put("accepted", true).put("performed", true).put("verification_required", true))
     }
 
     private fun typeText(text: String): JSONObject {
