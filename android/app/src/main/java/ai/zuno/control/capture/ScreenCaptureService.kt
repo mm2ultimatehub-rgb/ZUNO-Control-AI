@@ -509,5 +509,4 @@ class ScreenCaptureService : Service() {
             return frame.data to frame.capturedAt
         }
     }
-    }
 }
