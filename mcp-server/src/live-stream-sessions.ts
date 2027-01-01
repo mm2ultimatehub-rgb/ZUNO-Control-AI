@@ -7,6 +7,7 @@ export type LiveStreamSession = {
   createdAt: number;
   expiresAt: number;
   viewer: WebSocket | null;
+  pendingSignals: string[];
 };
 
 export type NewLiveStreamSession = {
@@ -43,7 +44,8 @@ export class LiveStreamSessions {
       tokenHash: createHash("sha256").update(viewerToken).digest(),
       createdAt,
       expiresAt,
-      viewer: null
+      viewer: null,
+      pendingSignals: []
     });
     return { sessionId, viewerToken, expiresAt };
   }
@@ -57,6 +59,7 @@ export class LiveStreamSessions {
       return false;
     }
     session.viewer = viewer;
+    for (const pending of session.pendingSignals.splice(0)) viewer.send(pending);
     return true;
   }
 
@@ -67,10 +70,16 @@ export class LiveStreamSessions {
 
   relayToViewer(sessionId: string, payload: unknown): boolean {
     this.prune();
-    const viewer = this.sessions.get(sessionId)?.viewer;
-    if (!viewer || viewer.readyState !== 1) return false;
+    const session = this.sessions.get(sessionId);
+    if (!session) return false;
     const message = JSON.stringify(payload);
     if (typeof message !== "string" || Buffer.byteLength(message, "utf8") > 64 * 1024) return false;
+    const viewer = session.viewer;
+    if (!viewer || viewer.readyState !== 1) {
+      if (session.pendingSignals.length >= 64) session.pendingSignals.shift();
+      session.pendingSignals.push(message);
+      return true;
+    }
     viewer.send(message);
     return true;
   }
