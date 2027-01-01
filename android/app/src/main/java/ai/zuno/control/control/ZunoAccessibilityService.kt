@@ -71,6 +71,10 @@ class ZunoAccessibilityService : AccessibilityService() {
     private val pendingHighImpactApprovals = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var approvedUnknownAppsSettingsUntil = 0L
     private val approvedHighImpactActions = ConcurrentHashMap<String, Long>()
+    // Per-app access is a short-lived ZUNO session permission, separate from Android OS permissions.
+    private val approvedAppSessions = ConcurrentHashMap<String, Long>()
+    private val pendingAppAccessApprovals = ConcurrentHashMap.newKeySet<String>()
+    private val deniedAppAccessUntil = ConcurrentHashMap<String, Long>()
     private var lastSnapshotPackage: String? = null
     private var lastSnapshotAt: Long = 0L
     private var lastScreenReadPackage: String? = null
@@ -119,6 +123,10 @@ class ZunoAccessibilityService : AccessibilityService() {
 
         val packageName = event.packageName?.toString()?.take(160).orEmpty()
         if (packageName.isBlank() || packageName == this.packageName) return
+
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            requestAppSessionApproval(packageName)
+        }
 
         val now = System.currentTimeMillis()
         val signature = packageName + ":" + eventType + ":" + event.contentChangeTypes
@@ -499,6 +507,20 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     private fun executeAction(action: String, args: JSONObject): JSONObject {
+        // App discovery and launching are allowed before a session is granted. All
+        // inspection and control actions against the foreground app require approval.
+        val foregroundPackage = rootInActiveWindow?.packageName?.toString()
+        if (!foregroundPackage.isNullOrBlank() &&
+            foregroundPackage != this.packageName &&
+            action !in setOf("list_apps", "open_app")
+        ) {
+            val expiresAt = approvedAppSessions[foregroundPackage]
+            if (expiresAt == null || expiresAt <= System.currentTimeMillis()) {
+                approvedAppSessions.remove(foregroundPackage)
+                requestAppSessionApproval(foregroundPackage)
+                return failure("APP_ACCESS_APPROVAL_REQUIRED: approve ZUNO access to the foreground app on the phone, then retry.")
+            }
+        }
         return when (action) {
             "set_game_mode" -> setGameMode(args.optBoolean("enabled", false))
             "game_touch" -> gameTouch(args)
@@ -882,6 +904,47 @@ class ZunoAccessibilityService : AccessibilityService() {
         node.getBoundsInScreen(bounds)
         return (packageName.orEmpty() + "|" + label.lowercase() + "|" +
             bounds.left + ":" + bounds.top + ":" + bounds.right + ":" + bounds.bottom)
+    }
+
+    /**
+     * Ask once when a different installed app becomes foreground. Approval is
+     * scoped to that package and expires after ten minutes; it never grants an
+     * Android permission or bypasses the separate high-impact action prompts.
+     */
+    private fun requestAppSessionApproval(packageName: String) {
+        if (packageName.isBlank() || packageName == this.packageName) return
+        val now = System.currentTimeMillis()
+        if ((approvedAppSessions[packageName] ?: 0L) > now) return
+        if ((deniedAppAccessUntil[packageName] ?: 0L) > now) return
+        if (!pendingAppAccessApprovals.add(packageName)) return
++
+        mainHandler.post {
+            val bot = floatingBot
+            if (bot == null) {
+                pendingAppAccessApprovals.remove(packageName)
+                BridgeUiState.update("Uygulama izni ekranı hazır değil · erişim engellendi")
+                return@post
+            }
+            val appInfo = runCatching { packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
+            if (appInfo == null) {
+                pendingAppAccessApprovals.remove(packageName)
+                return@post
+            }
+            val appLabel = runCatching { appInfo.loadLabel(packageManager).toString() }
+                .getOrDefault(packageName)
+            bot.showApproval("ZUNO'nun $appLabel uygulamasını 10 dakika boyunca görmesine ve kontrol etmesine izin veriyor musun?") { allowed ->
+                pendingAppAccessApprovals.remove(packageName)
+                if (allowed) {
+                    approvedAppSessions[packageName] = System.currentTimeMillis() + APP_ACCESS_SESSION_MS
+                    deniedAppAccessUntil.remove(packageName)
+                    BridgeUiState.update("$appLabel için 10 dakikalık ZUNO oturum izni verildi")
+                } else {
+                    approvedAppSessions.remove(packageName)
+                    deniedAppAccessUntil[packageName] = System.currentTimeMillis() + APP_ACCESS_DENIAL_COOLDOWN_MS
+                    BridgeUiState.update("$appLabel erişimi reddedildi · ZUNO işlemi durdurdu")
+                }
+            }
+        }
     }
 
     /** Returns true while confirmation is still required. Approval is one-shot and expires quickly. */
@@ -1375,6 +1438,8 @@ class ZunoAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val HEARTBEAT_INTERVAL_MS = 15_000L
+        private const val APP_ACCESS_SESSION_MS = 10 * 60 * 1000L
+        private const val APP_ACCESS_DENIAL_COOLDOWN_MS = 30 * 1000L
         private const val MAX_NODES = 300
         private const val MAX_DEPTH = 18
         private const val MAX_TEXT_LENGTH = 240
