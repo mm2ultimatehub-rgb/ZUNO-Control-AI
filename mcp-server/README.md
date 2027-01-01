@@ -34,7 +34,7 @@ Start screen sharing on the Android device before calling any screen tool. Stop 
 - `open_download`: open a completed file with an installed compatible app.
 - `install_apk`: start the system installer for a completed APK. If Android's "Allow from this source" setting is off, ZUNO opens that settings page. The owner must enable it and later confirm installation in Android's installer. No silent install or permission bypass is possible.
 - `tap`, `tap_at`, `swipe`, and `long_press`: perform screen gestures; Android completion is checked before a gesture is reported as performed.
-- `batch_actions`: execute up to four pre-planned taps, swipes, text entries, Back actions, app launches, or searches using one phone round trip. It stops at the first error and preserves the individual actions’ validation and approval checks. Use it only when no screen inspection is needed between steps.
+- `batch_actions`: execute up to four pre-planned taps, swipes, text entries, Back actions, app launches, or searches using one phone round trip. It stops at the first error and preserves the individual actions’ validation and approval checks. While a batch runs, other device requests are queued; a second simultaneous batch is rejected. Use it only when no screen inspection is needed between steps.
 
 For a typical APK task: search for the official publisher page, inspect the source and version, download its direct HTTPS APK link, poll `download_status`, then call `install_apk` and let the owner review the Android installer. Avoid third-party mirrors when an official source exists.
 
