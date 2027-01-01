@@ -9,9 +9,6 @@ const host = process.env.MCP_BRIDGE_HOST ?? "0.0.0.0";
 if (!Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error("MCP_BRIDGE_PORT must be an integer from 1024 to 65535.");
 }
-if (allowedPackages.size === 0) {
-  process.stderr.write("[ZUNO] Warning: ZUNO_ALLOWED_PACKAGES is empty; open_app is disabled.\n");
-}
 
 const bridge = new DeviceBridge(token, host, port);
 await bridge.start();
