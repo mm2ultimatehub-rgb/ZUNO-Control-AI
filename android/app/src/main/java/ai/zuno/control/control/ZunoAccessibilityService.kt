@@ -73,6 +73,23 @@ class ZunoAccessibilityService : AccessibilityService() {
     private val approvedHighImpactActions = ConcurrentHashMap<String, Long>()
     // Per-app access is a short-lived ZUNO session permission, separate from Android OS permissions.
     private val approvedAppSessions = ConcurrentHashMap<String, Long>()
+    private val controlPreferences by lazy {
+        getSharedPreferences("zuno_control_settings", Context.MODE_PRIVATE)
+    }
+    private fun isAllowAllAppsAccessEnabled(): Boolean =
+        controlPreferences.getBoolean("allow_all_apps_access", false)
+
+    private fun setAllowAllAppsAccessEnabled(enabled: Boolean) {
+        controlPreferences.edit().putBoolean("allow_all_apps_access", enabled).apply()
+        if (enabled) {
+            approvedAppSessions.clear()
+            pendingAppAccessApprovals.clear()
+            deniedAppAccessUntil.clear()
+            BridgeUiState.update("Otomatik uygulama erişimi açık · hassas işlemler yine onay ister")
+        } else {
+            BridgeUiState.update("Uygulama erişimi uygulama bazlı onaya döndü")
+        }
+    }
     private val pendingAppAccessApprovals = ConcurrentHashMap.newKeySet<String>()
     private val deniedAppAccessUntil = ConcurrentHashMap<String, Long>()
     private var lastSnapshotPackage: String? = null
@@ -414,7 +431,7 @@ class ZunoAccessibilityService : AccessibilityService() {
 
         val allowedActions = setOf(
             "tap", "tap_at", "swipe", "long_press", "type_text",
-            "press_back", "open_app", "open_app_settings", "open_url",
+            "press_back", "open_app", "open_app_settings", "open_url", "open_google",
             "google_search", "set_game_mode", "game_touch"
         )
         val prepared = mutableListOf<Pair<String, JSONObject>>()
@@ -513,7 +530,8 @@ class ZunoAccessibilityService : AccessibilityService() {
         if (!foregroundPackage.isNullOrBlank() && isSystemConfirmationUi(foregroundPackage)) {
             return failure("SYSTEM_CONFIRMATION_REQUIRES_DEVICE_OWNER: complete Android permission or installation dialogs directly on the phone.")
         }
-        if (!foregroundPackage.isNullOrBlank() &&
+        if (!isAllowAllAppsAccessEnabled() &&
+            !foregroundPackage.isNullOrBlank() &&
             foregroundPackage != this.packageName &&
             action !in setOf("list_apps", "open_app", "open_app_settings")
         ) {
@@ -531,6 +549,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             "inspect_screen" -> inspectScreen()
             "list_apps" -> listApps()
             "open_url" -> openUrl(args.optString("url"))
+            "open_google" -> openUrl("https://www.google.com/")
             "google_search" -> googleSearch(args.optString("query"))
             "download_file" -> downloadFile(args)
             "download_status" -> downloadStatus(args.optLong("download_id", -1L))
@@ -923,7 +942,7 @@ class ZunoAccessibilityService : AccessibilityService() {
      */
     private fun requestAppSessionApproval(packageName: String) {
         if (packageName.isBlank() || packageName == this.packageName) return
-        if (isSystemConfirmationUi(packageName)) return
+        if (isSystemConfirmationUi(packageName) || isAllowAllAppsAccessEnabled()) return
         val now = System.currentTimeMillis()
         if ((approvedAppSessions[packageName] ?: 0L) > now) return
         if ((deniedAppAccessUntil[packageName] ?: 0L) > now) return
@@ -1479,6 +1498,15 @@ class ZunoAccessibilityService : AccessibilityService() {
         fun disconnectFromActivity() {
             activeInstance?.disconnect()
         }
+
+        fun setAllowAllAppsAccess(enabled: Boolean): Boolean {
+            val service = activeInstance ?: return false
+            service.setAllowAllAppsAccessEnabled(enabled)
+            return true
+        }
+
+        fun isAllowAllAppsAccessEnabled(): Boolean =
+            activeInstance?.isAllowAllAppsAccessEnabled() ?: false
 
         fun sendVoiceCommand(transcript: String): Boolean = sendUserCommand(transcript)
 
