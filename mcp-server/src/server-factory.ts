@@ -17,7 +17,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       if (validationError) {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
-      const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "google_search"].includes(name);
+      const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "open_google", "google_search"].includes(name);
       const actionStartedAt = Date.now();
       const result = await bridge.request(name, args);
       if (!result.ok) {
@@ -99,7 +99,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
 
   const batchActionNames = [
     "tap", "tap_at", "swipe", "long_press", "type_text",
-    "press_back", "open_app", "open_app_settings", "open_url",
+    "press_back", "open_app", "open_app_settings", "open_url", "open_google",
     "google_search", "set_game_mode", "game_touch"
   ] as const;
 
@@ -428,8 +428,13 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     { package_name: z.string().regex(/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)+$/) }
   );
   registerTool(
+    "open_google",
+    "Open the Google homepage in the connected Android phone's browser. Use this when the user says to enter or open Google; after it opens, inspect_screen to see the page.",
+    {}
+  );
+  registerTool(
     "google_search",
-    "Run a Google search on the connected Android phone and open the results in its browser. Use screen_read and get_ui_tree to inspect results and open sources.",
+    "Search Google on the connected Android phone and open the results in its browser. Use this for a search request, not web_search, when the user wants to see and interact with Google on their phone. After opening, inspect_screen to inspect the results.",
     { query: z.string().min(2).max(200) }
   );
   registerTool(
