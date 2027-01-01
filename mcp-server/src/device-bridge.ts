@@ -1,4 +1,5 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { LiveStreamSessions } from "./live-stream-sessions.js";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
@@ -59,6 +60,8 @@ export class DeviceBridge {
     res.end("Not found");
   });
   private readonly wsServer = new WebSocketServer({ noServer: true });
+  private readonly viewerServer = new WebSocketServer({ noServer: true });
+  private readonly liveStreams = new LiveStreamSessions();
   private readonly token: string;
   private readonly voiceCommands: VoiceCommand[] = [];
   private readonly screenActivities: ScreenActivity[] = [];
@@ -67,13 +70,31 @@ export class DeviceBridge {
   private attachedServer: Server | null = null;
 
   private readonly upgradeHandler = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname === "/stream") {
+      const sessionId = url.searchParams.get("session_id") ?? "";
+      const token = url.searchParams.get("token") ?? "";
+      if (!sessionId || !token || !this.liveStreams.hasSession(sessionId)) {
+        socket.write("HTTP/1.1 401 Unauthorized\\r\\nConnection: close\\r\\n\\r\\n");
+        socket.destroy();
+        return;
+      }
+      this.viewerServer.handleUpgrade(request, socket, head, (viewer) => {
+        if (!this.liveStreams.attachViewer(sessionId, token, viewer)) {
+          viewer.close(1008, "Invalid or already-used stream token");
+          return;
+        }
+        this.viewerServer.emit("connection", viewer, request, sessionId);
+      });
+      return;
+    }
     if (!this.authorizeUpgrade(request)) {
-      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      socket.write("HTTP/1.1 401 Unauthorized\\r\\nConnection: close\\r\\n\\r\\n");
       socket.destroy();
       return;
     }
     if (this.isPaired()) {
-      socket.write("HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n");
+      socket.write("HTTP/1.1 409 Conflict\\r\\nConnection: close\\r\\n\\r\\n");
       socket.destroy();
       return;
     }
@@ -91,6 +112,28 @@ export class DeviceBridge {
       throw new Error("MCP_BRIDGE_TOKEN must contain at least 32 characters.");
     }
     this.token = token;
+
+    this.viewerServer.on("connection", (viewer, _request, sessionId: string) => {
+      viewer.on("message", (raw) => {
+        if (viewer.readyState !== WebSocket.OPEN || !this.isPaired()) return;
+        if (raw.byteLength > 64 * 1024) {
+          viewer.close(1009, "Signal message too large");
+          return;
+        }
+        let message: { type?: unknown; payload?: unknown };
+        try { message = JSON.parse(raw.toString()); } catch { return; }
+        if (message.type !== "signal" || !message.payload || typeof message.payload !== "object") return;
+        const encoded = JSON.stringify(message.payload);
+        if (Buffer.byteLength(encoded, "utf8") > 48 * 1024) return;
+        this.socket?.send(JSON.stringify({
+          type: "stream_signal",
+          session_id: sessionId,
+          payload: message.payload
+        }));
+      });
+      viewer.on("close", () => this.liveStreams.detachViewer(sessionId, viewer));
+      viewer.on("error", () => this.liveStreams.detachViewer(sessionId, viewer));
+    });
 
     this.wsServer.on("connection", (socket) => {
       this.socket = socket;
@@ -143,6 +186,23 @@ export class DeviceBridge {
     });
     process.stderr.write("[ZUNO] Device bridge listening on " + this.host + ":" + this.port + "\n");
     process.stderr.write("[ZUNO] Android URL: ws://<HOST_LAN_IP>:" + this.port + "/device\n");
+  }
+
+  /** Create a one-viewer, short-lived signaling slot for a future WebRTC publisher. */
+  createLiveStreamSession(): { sessionId: string; viewerPath: string; expiresAt: number } {
+    if (!this.isPaired()) throw new Error("DEVICE_NOT_CONNECTED");
+    const session = this.liveStreams.create();
+    const viewerPath = "/stream?session_id=" + encodeURIComponent(session.sessionId) +
+      "&token=" + encodeURIComponent(session.viewerToken);
+    return { sessionId: session.sessionId, viewerPath, expiresAt: session.expiresAt };
+  }
+
+  closeLiveStreamSession(sessionId: string): void {
+    this.liveStreams.close(sessionId);
+  }
+
+  getLiveStreamSessionCount(): number {
+    return this.liveStreams.size;
   }
 
   isPaired(): boolean {
@@ -235,6 +295,19 @@ export class DeviceBridge {
     } catch {
       return;
     }
+    if (message.type === "stream_signal") {
+      const signal = message as { session_id?: unknown; payload?: unknown };
+      const sessionId = typeof signal.session_id === "string" ? signal.session_id : "";
+      if (!sessionId || !signal.payload || typeof signal.payload !== "object") return;
+      this.liveStreams.relayToViewer(sessionId, { type: "signal", payload: signal.payload });
+      return;
+    }
+    if (message.type === "stream_closed") {
+      const sessionId = typeof (message as { session_id?: unknown }).session_id === "string"
+        ? (message as { session_id: string }).session_id : "";
+      if (sessionId) this.liveStreams.close(sessionId);
+      return;
+    }
     if (message.type === "heartbeat") {
       if (this.socket) this.lastHeartbeatAt = Date.now();
       return;
@@ -316,6 +389,7 @@ export class DeviceBridge {
 
   async stop(): Promise<void> {
     this.failPending("BRIDGE_STOPPED");
+    this.liveStreams.closeAll();
     for (const waiter of this.screenActivityWaiters) {
       clearTimeout(waiter.timeout);
       waiter.resolve(null);
@@ -326,6 +400,8 @@ export class DeviceBridge {
       this.attachedServer.removeListener("upgrade", this.upgradeHandler);
       this.attachedServer = null;
     }
+    this.viewerServer.close();
+    this.wsServer.close();
     if (this.httpServer.listening) {
       await new Promise<void>((resolve) => this.httpServer.close(() => resolve()));
     }
