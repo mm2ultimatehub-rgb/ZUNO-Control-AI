@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.5" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.6" });
 
   function registerTool(
     name: string,
