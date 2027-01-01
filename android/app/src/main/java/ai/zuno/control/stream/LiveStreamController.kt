@@ -49,7 +49,7 @@ class LiveStreamController(
     private var track: VideoTrack? = null
     private var texture: SurfaceTextureHelper? = null
     private var capturer: ScreenCapturerAndroid? = null
-    private var localDescriptionReady = false
+    private var remoteDescriptionReady = false
     private val queuedCandidates = mutableListOf<IceCandidate>()
 
     fun start() {
@@ -113,10 +113,10 @@ class LiveStreamController(
                     checkNotNull(peer).setRemoteDescription(object : SdpObserver {
                         override fun onCreateSuccess(description: SessionDescription) = Unit
                         override fun onSetSuccess() {
-                            localDescriptionReady = true
+                            remoteDescriptionReady = true
                             queuedCandidates.toList().forEach { checkNotNull(peer).addIceCandidate(it) }
                             queuedCandidates.clear()
-                            onState("connected")
+                            onState("answer_applied")
                         }
                         override fun onCreateFailure(error: String) { fail("answer_create:$error") }
                         override fun onSetFailure(error: String) { fail("answer_set:$error") }
@@ -128,7 +128,7 @@ class LiveStreamController(
                     val line = signal.optInt("sdpMLineIndex", -1)
                     if (candidate.isBlank() || candidate.length > 4096 || line !in 0..16) return@post
                     val ice = IceCandidate(mid, line, candidate)
-                    if (localDescriptionReady) checkNotNull(peer).addIceCandidate(ice)
+                    if (remoteDescriptionReady) checkNotNull(peer).addIceCandidate(ice)
                     else if (queuedCandidates.size < MAX_QUEUED_CANDIDATES) queuedCandidates.add(ice)
                 }
                 "close" -> close()
