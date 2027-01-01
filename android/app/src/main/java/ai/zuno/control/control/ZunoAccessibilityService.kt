@@ -3,6 +3,7 @@ package ai.zuno.control.control
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.app.DownloadManager
 import android.os.Environment
 import android.provider.Settings
@@ -79,6 +80,7 @@ class ZunoAccessibilityService : AccessibilityService() {
     private var lastScreenActivitySignature: String? = null
     private var lastScreenActivitySignatureAt: Long = 0L
     private var floatingBot: FloatingBotController? = null
+    @Volatile private var gameModeEnabled = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -312,6 +314,8 @@ class ZunoAccessibilityService : AccessibilityService() {
 
     private fun executeAction(action: String, args: JSONObject): JSONObject {
         return when (action) {
+            "set_game_mode" -> setGameMode(args.optBoolean("enabled", false))
+            "game_touch" -> gameTouch(args)
             "get_ui_tree" -> success(readUiTree())
             "list_apps" -> listApps()
             "open_url" -> openUrl(args.optString("url"))
@@ -787,6 +791,92 @@ class ZunoAccessibilityService : AccessibilityService() {
             return failure("GESTURE_NOT_COMPLETED: Android did not confirm the swipe.")
         }
         return success(JSONObject().put("accepted", true).put("performed", true).put("verification_required", true))
+    }
+
+    private fun setGameMode(enabled: Boolean): JSONObject {
+        gameModeEnabled = enabled
+        ScreenCaptureService.setGameMode(enabled)
+        BridgeUiState.update(
+            if (enabled) "Oyun modu açık · hızlı ekran yakalama" else "Oyun modu kapalı · normal ekran yakalama"
+        )
+        return success(
+            JSONObject()
+                .put("enabled", enabled)
+                .put("capture_interval_ms", if (enabled) 160 else 350)
+                .put("max_image_side", if (enabled) 960 else 1440)
+        )
+    }
+
+    /**
+     * Sends one or two simultaneous game touches in a single Android gesture.
+     * This is deliberately limited to foreground apps categorized as games.
+     */
+    private fun gameTouch(args: JSONObject): JSONObject {
+        if (!gameModeEnabled) return failure("GAME_MODE_REQUIRED: call set_game_mode(enabled=true) first.")
+        val root = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
+        val activePackage = root.packageName?.toString() ?: return failure("NO_ACTIVE_PACKAGE")
+        val appInfo = try {
+            packageManager.getApplicationInfo(activePackage, 0)
+        } catch (_: Exception) {
+            return failure("ACTIVE_APP_NOT_FOUND")
+        }
+        if (activePackage != "com.supercell.brawlstars" &&
+            appInfo.category != ApplicationInfo.CATEGORY_GAME
+        ) {
+            return failure("GAME_APP_REQUIRED: game_touch is only available while a game is in the foreground.")
+        }
+
+        val pointers = args.optJSONArray("pointers") ?: return failure("INVALID_POINTERS")
+        if (pointers.length() !in 1..2) return failure("INVALID_POINTER_COUNT: use one or two simultaneous pointers.")
+
+        val bounds = Rect()
+        root.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return failure("ACTIVE_WINDOW_BOUNDS_UNAVAILABLE")
+
+        val duration = args.optLong("duration_ms", 160L).coerceIn(100L, 700L)
+        val builder = GestureDescription.Builder()
+        for (index in 0 until pointers.length()) {
+            val pointer = pointers.optJSONObject(index) ?: return failure("INVALID_POINTER")
+            val coords = listOf(
+                pointer.optDouble("start_x", Double.NaN),
+                pointer.optDouble("start_y", Double.NaN),
+                pointer.optDouble("end_x", Double.NaN),
+                pointer.optDouble("end_y", Double.NaN)
+            )
+            if (coords.any { !it.isFinite() || it !in 0.0..1.0 }) {
+                return failure("INVALID_COORDINATES: game touch coordinates must be between 0 and 1.")
+            }
+
+            val startX = bounds.left + (coords[0] * (bounds.width() - 1)).toFloat()
+            val startY = bounds.top + (coords[1] * (bounds.height() - 1)).toFloat()
+            val endX = bounds.left + (coords[2] * (bounds.width() - 1)).toFloat()
+            val endY = bounds.top + (coords[3] * (bounds.height() - 1)).toFloat()
+
+            val target = findClickableNodeAt(root, endX.toInt(), endY.toInt(), 0)
+            if (target != null && (isHighImpactControl(target) || hasHighImpactLabelInAncestors(target))) {
+                val label = nodeActionLabel(target)
+                val key = highImpactKey(activePackage, label, target)
+                if (requestHighImpactApproval(key, label)) {
+                    return failure("USER_CONFIRMATION_REQUIRED: approve this one action on the phone, then retry game_touch.")
+                }
+            }
+
+            val path = Path().apply {
+                moveTo(startX, startY)
+                lineTo(endX, endY)
+            }
+            builder.addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
+        }
+
+        val completed = dispatchGestureAndWait(builder.build(), duration + 900L)
+        if (!completed) return failure("GAME_GESTURE_NOT_COMPLETED: Android did not confirm the touch.")
+        return success(
+            JSONObject()
+                .put("performed", true)
+                .put("pointer_count", pointers.length())
+                .put("duration_ms", duration)
+                .put("verification_required", false)
+        )
     }
 
     private fun typeText(text: String): JSONObject {
