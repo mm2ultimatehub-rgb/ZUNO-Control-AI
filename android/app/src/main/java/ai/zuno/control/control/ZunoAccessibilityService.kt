@@ -354,7 +354,7 @@ class ZunoAccessibilityService : AccessibilityService() {
     }
 
     private fun captureScreenBurst(args: JSONObject): JSONObject {
-        val requested = args.optInt("frames", 3).coerceIn(2, 4)
+        val requested = args.optInt("frames", 2).coerceIn(2, 4)
         val intervalMs = args.optLong("interval_ms", 160L).coerceIn(80L, 1200L)
         val frames = JSONArray()
         var previousAt = -1L
