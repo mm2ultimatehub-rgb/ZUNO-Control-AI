@@ -37,7 +37,7 @@ class ScreenCaptureService : Service() {
     private var projectionCallback: MediaProjection.Callback? = null
     private val lastFrameProcessedAt = AtomicLong(0L)
     // Reuse the compression buffer on the capture worker to reduce per-frame allocations.
-    private val frameOutput = ByteArrayOutputStream(512 * 1024)
+    private val frameOutput = ReusableFrameOutputStream(512 * 1024)
     private var released = false
 
     override fun onCreate() {
@@ -224,17 +224,15 @@ class ScreenCaptureService : Service() {
             val jpegQuality = if (gameModeEnabled) GAME_JPEG_QUALITY else NORMAL_JPEG_QUALITY
             val maxFrameBytes = if (gameModeEnabled) GAME_MAX_FRAME_BYTES else NORMAL_MAX_FRAME_BYTES
             outputBitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, output)
-            var bytes = output.toByteArray()
 
-            if (bytes.size > maxFrameBytes) {
+            if (output.size() > maxFrameBytes) {
                 output.reset()
                 outputBitmap.compress(Bitmap.CompressFormat.JPEG, 45, output)
-                bytes = output.toByteArray()
             }
 
-            if (bytes.size <= maxFrameBytes) {
+            if (output.size() in 1..maxFrameBytes) {
                 latestCapturedFrame = CapturedFrame(
-                    Base64.encodeToString(bytes, Base64.NO_WRAP),
+                    output.encodeBase64(),
                     System.currentTimeMillis()
                 )
             }
@@ -381,4 +379,15 @@ class ScreenCaptureService : Service() {
             return frame.data to frame.capturedAt
         }
     }
+}
+
+
+/**
+ * Reusable JPEG buffer that Base64-encodes only the active bytes.
+ * ByteArrayOutputStream.toByteArray() clones the entire payload; using the
+ * protected backing buffer avoids that extra per-frame allocation and copy.
+ * Access is confined to the single ScreenCaptureService worker thread.
+ */
+private class ReusableFrameOutputStream(initialCapacity: Int) : ByteArrayOutputStream(initialCapacity) {
+    fun encodeBase64(): String = Base64.encodeToString(buf, 0, count, Base64.NO_WRAP)
 }
