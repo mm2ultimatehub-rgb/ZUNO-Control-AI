@@ -45,7 +45,10 @@ class ZunoAccessibilityService : AccessibilityService() {
     @Volatile private var reconnectToken: String? = null
     @Volatile private var reconnectAttempts = 0
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val gestureCallbackThread by lazy { android.os.HandlerThread("ZunoGestureCallbacks").also { it.start() } }
+    private val gestureCallbackThreadDelegate = lazy {
+        android.os.HandlerThread("ZunoGestureCallbacks").also { it.start() }
+    }
+    private val gestureCallbackThread by gestureCallbackThreadDelegate
     private val gestureCallbackHandler by lazy { Handler(gestureCallbackThread.looper) }
     private val reconnectRunnable = Runnable {
         val url = reconnectUrl
@@ -148,6 +151,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         floatingBot?.destroy()
         floatingBot = null
         disconnect()
+        if (gestureCallbackThreadDelegate.isInitialized()) gestureCallbackThread.quitSafely()
         if (activeInstance === this) activeInstance = null
         super.onDestroy()
     }
@@ -711,6 +715,12 @@ class ZunoAccessibilityService : AccessibilityService() {
         if (target != null && (isHighImpactControl(target) || hasHighImpactLabelInAncestors(target))) {
             val label = nodeActionLabel(target)
             val key = highImpactKey(root.packageName?.toString(), label, target)
+            if (requestHighImpactApproval(key, label)) {
+                return failure("USER_CONFIRMATION_REQUIRED: approve this one long-press action on the phone, then retry.")
+            }
+        } else if (hasHighImpactLabelAtPoint(root, px, py, 0)) {
+            val label = "Uzun basılan yüksek etkili kontrol"
+            val key = root.packageName.toString() + "|long-press:" + px + ":" + py
             if (requestHighImpactApproval(key, label)) {
                 return failure("USER_CONFIRMATION_REQUIRED: approve this one long-press action on the phone, then retry.")
             }
