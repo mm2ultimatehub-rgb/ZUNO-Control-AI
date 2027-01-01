@@ -12,7 +12,8 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "dev:http": "tsx src/http-server.ts",
-    "start:http": "node dist/http-server.js"
+    "start:http": "node dist/http-server.js",
+    "test": "npm run build && node --test dist/live-stream-sessions.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
