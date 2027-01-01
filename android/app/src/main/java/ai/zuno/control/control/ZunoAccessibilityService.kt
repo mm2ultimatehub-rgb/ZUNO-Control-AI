@@ -558,11 +558,13 @@ class ZunoAccessibilityService : AccessibilityService() {
 
     private fun readScreenImage(): JSONObject {
         var frame = ScreenCaptureService.latestFrame()
+        val retryDelayMs = if (gameModeEnabled) 60L else 130L
         for (attempt in 0 until 3) {
             val age = frame?.let { System.currentTimeMillis() - it.second } ?: Long.MAX_VALUE
-            if (frame != null && age in 0..2_500L) break
+            val changedAfterFrame = frame != null && lastScreenActivityAt > frame.second
+            if (frame != null && age in 0..2_500L && !changedAfterFrame) break
             if (attempt < 2) {
-                try { Thread.sleep(100L) } catch (_: InterruptedException) {
+                try { Thread.sleep(retryDelayMs) } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return failure("SCREEN_READ_INTERRUPTED")
                 }
@@ -577,7 +579,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             return failure("SCREEN_FRAME_STALE: no fresh frame arrived after three short retries.")
         }
         if (lastScreenActivityAt > current.second) {
-            return failure("SCREEN_STATE_CHANGED: the UI changed after this frame; wait for stability and read again.")
+            return failure("SCREEN_STATE_CHANGED: no fresh frame arrived after the UI changed; retry screen inspection.")
         }
         val activePackage = rootInActiveWindow?.packageName?.toString()
         lastScreenReadPackage = activePackage
