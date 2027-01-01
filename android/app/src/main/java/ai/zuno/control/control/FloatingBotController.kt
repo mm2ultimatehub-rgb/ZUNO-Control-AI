@@ -186,7 +186,15 @@ class FloatingBotController(private val service: AccessibilityService) {
             if (listening) stopListening() else startListening()
         })
         panel.addView(actionButton("Ekran paylaşımını başlat", 0xFF294447.toInt()) {
-            openMainActivity(MainActivity.ACTION_START_SCREEN_SHARE)
+            showApproval("Ekranını ZUNO ile paylaşmak istiyor musun?") { allowed ->
+                if (allowed) {
+                    openMainActivity(MainActivity.ACTION_START_SCREEN_SHARE)
+                    updatePanelState("Android ekran paylaşımı onayı açılıyor…")
+                } else {
+                    updatePanelState("Ekran paylaşımı reddedildi")
+                }
+            }
+            updatePanelState("Ekran paylaşımı için onayın bekleniyor")
         })
         panel.addView(actionButton("Ekran paylaşımını durdur", 0xFF294447.toInt()) {
             service.stopService(Intent(service, ScreenCaptureService::class.java))
@@ -678,8 +686,15 @@ class FloatingBotController(private val service: AccessibilityService) {
 
     private fun startListening() {
         if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            openMainActivity(MainActivity.ACTION_REQUEST_MICROPHONE)
-            updatePanelState("Mikrofon izni gerekli")
+            showApproval("Sesli komutlarını dinleyebilmem için mikrofon erişimi gerekiyor.") { allowed ->
+                if (allowed) {
+                    openMainActivity(MainActivity.ACTION_REQUEST_MICROPHONE)
+                    updatePanelState("Android mikrofon izni açılıyor…")
+                } else {
+                    updatePanelState("Mikrofon erişimi reddedildi")
+                }
+            }
+            updatePanelState("Mikrofon erişimi için onayın bekleniyor")
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(service)) {
