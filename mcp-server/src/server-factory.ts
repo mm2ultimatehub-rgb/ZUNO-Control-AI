@@ -178,7 +178,8 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     async () => {
       try {
         const session = bridge.createLiveStreamSession();
-        const base = (process.env.MCP_PUBLIC_BASE_URL ?? process.env.RENDER_EXTERNAL_URL ?? "").replace(/\\/+$/, "");
+        let base = process.env.MCP_PUBLIC_BASE_URL ?? process.env.RENDER_EXTERNAL_URL ?? "";
+        while (base.endsWith("/")) base = base.slice(0, -1);
         const viewerUrl = base ? base + session.viewerPath : session.viewerPath;
         return {
           content: [{
