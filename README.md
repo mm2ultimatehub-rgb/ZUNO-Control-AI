@@ -2,7 +2,7 @@
 
 Native Android companion and authenticated MCP host for research, app navigation, downloads, file opening, and owner-approved device actions.
 
-Current development version: **0.9.3**.
+Current development version: **0.9.4**.
 
 ## Architecture
 
@@ -14,7 +14,7 @@ Current development version: **0.9.3**.
 
 ## Capabilities
 
-- Read screen images and redacted UI trees together in one `inspect_screen` request; collect 2–4 fresh screen frames in one background device round trip for fast-changing screens.
+- Read screen images and redacted UI trees together in one `inspect_screen` request; `screen_read` waits for a fresh frame without blocking Android's UI thread; collect 2–4 fresh screen frames in one background device round trip for fast-changing screens.
 - Detect navigation and scrolling events without forwarding visible text in event metadata.
 - Search the public web without a paid API key, then open Google search URLs or source pages in the Android browser.
 - Discover installed launcher apps and open an app by its exact package name.
