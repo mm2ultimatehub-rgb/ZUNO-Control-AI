@@ -2,7 +2,7 @@
 
 Native Android companion and authenticated MCP host for research, app navigation, downloads, file opening, and owner-approved device actions.
 
-Current development version: **0.9.3**.
+Current development version: **0.9.4**.
 
 ## Architecture
 
@@ -21,7 +21,7 @@ Current development version: **0.9.3**.
 - Download HTTPS files to Android Downloads using the system DownloadManager; check progress and open completed files.
 - Start the Android system installer for a completed APK. Unknown-source permission and final installation confirmation remain explicit Android user actions.
 - Run up to four pre-planned Android actions in one `batch_actions` request; execution stops at the first failure while retaining Android safety checks. Routine gestures still return without a second verification round trip.
-- Game mode captures smaller frames every 140 ms and supports paired simultaneous touches for movement plus aim/attack controls.
+- Game mode captures smaller frames every 140 ms with a reused JPEG buffer and no intermediate JPEG byte-array clone and supports paired simultaneous touches for movement plus aim/attack controls.
 
 ## Owner permissions and safety
 
