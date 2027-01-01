@@ -320,7 +320,9 @@ class ZunoAccessibilityService : AccessibilityService() {
                 return
             }
             "stream_stop" -> {
-                ScreenCaptureService.stopLiveStream(request.optString("session_id"))
+                val sessionId = request.optString("session_id")
+                MainActivity.cancelPendingLiveStream(sessionId)
+                ScreenCaptureService.stopLiveStream(sessionId)
                 return
             }
             "stream_signal" -> {
