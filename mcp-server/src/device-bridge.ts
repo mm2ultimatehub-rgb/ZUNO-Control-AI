@@ -52,7 +52,8 @@ export class DeviceBridge {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store, max-age=0",
         "referrer-policy": "no-referrer",
-        "x-content-type-options": "nosniff"
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss: ws:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'"
       });
       res.end(STREAM_VIEWER_HTML);
       return;
