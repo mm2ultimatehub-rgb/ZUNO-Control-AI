@@ -9,8 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.graphics.Matrix
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -21,12 +24,14 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Base64
 import ai.zuno.control.BridgeUiState
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
@@ -36,8 +41,21 @@ class ScreenCaptureService : Service() {
     private var workerHandler: Handler? = null
     private var projectionCallback: MediaProjection.Callback? = null
     private val lastFrameProcessedAt = AtomicLong(0L)
-    // Reuse the compression buffer on the capture worker to reduce per-frame allocations.
+    // Reuse bitmaps, canvas, and the JPEG output buffer on the capture worker.
+    // This avoids allocating two large bitmaps for every inspected frame.
     private val frameOutput = ByteArrayOutputStream(512 * 1024)
+    private val frameCanvas = Canvas()
+    private val framePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private var sourceBitmapBuffer: Bitmap? = null
+    private var outputBitmapBuffer: Bitmap? = null
+    private val frameTimesMs = ArrayDeque<Long>()
+    private var framesCaptured = 0L
+    private var framesThrottled = 0L
+    private var framesDroppedOversize = 0L
+    private var encodeFailures = 0L
+    private var lastFrameBytes = 0
+    private var lastFrameAtMs = 0L
+    private var averageEncodeMs = 0.0
     private var released = false
 
     override fun onCreate() {
@@ -93,6 +111,7 @@ class ScreenCaptureService : Service() {
             ?: throw IllegalStateException("Android ekran paylaşımını başlatamadı.")
         projection = activeProjection
 
+        resetCaptureMetrics()
         workerThread = HandlerThread("ZunoScreenCapture").also { it.start() }
         workerHandler = Handler(workerThread!!.looper)
 
@@ -176,75 +195,152 @@ class ScreenCaptureService : Service() {
 
     private fun processLatestImage(source: ImageReader) {
         var image: Image? = null
-        var paddedBitmap: Bitmap? = null
-        var encodedBitmap: Bitmap? = null
+        val startedAtNs = SystemClock.elapsedRealtimeNanos()
 
         try {
             val currentImage = source.acquireLatestImage() ?: return
             image = currentImage
-            val now = System.currentTimeMillis()
-            val frameInterval = if (gameModeEnabled) GAME_FRAME_INTERVAL_MS else NORMAL_FRAME_INTERVAL_MS
-            if (now - lastFrameProcessedAt.get() < frameInterval) return
-            lastFrameProcessedAt.set(now)
+
+            val profile = captureProfile
+            val nowElapsedMs = SystemClock.elapsedRealtime()
+            val lastProcessed = lastFrameProcessedAt.get()
+            if (lastProcessed > 0L && nowElapsedMs - lastProcessed < profile.frameIntervalMs) {
+                framesThrottled += 1
+                publishCaptureMetrics(active = true)
+                return
+            }
+            lastFrameProcessedAt.set(nowElapsedMs)
 
             val plane = currentImage.planes.firstOrNull() ?: return
             val width = currentImage.width
             val height = currentImage.height
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
-            if (width <= 0 || height <= 0 || pixelStride <= 0) return
+            if (width <= 0 || height <= 0 || pixelStride <= 0 || rowStride <= 0) return
 
-            val paddedWidth = rowStride / pixelStride
+            val paddedWidth = (rowStride / pixelStride).coerceAtLeast(width)
             val buffer = plane.buffer
             buffer.rewind()
 
-            paddedBitmap = Bitmap.createBitmap(
-                paddedWidth.coerceAtLeast(width),
-                height,
-                Bitmap.Config.ARGB_8888
-            )
-            paddedBitmap.copyPixelsFromBuffer(buffer)
-            val maxImageSide = if (gameModeEnabled) GAME_MAX_IMAGE_SIDE else NORMAL_MAX_IMAGE_SIDE
-            val scale = min(1f, maxImageSide.toFloat() / max(width, height).toFloat())
-            val cropAndScale = Matrix().apply { setScale(scale, scale) }
-            // Crop row-stride padding and resize in one bitmap operation to reduce peak memory.
-            val outputBitmap = Bitmap.createBitmap(
-                paddedBitmap,
-                0,
-                0,
-                width,
-                height,
-                cropAndScale,
-                true
-            )
-            encodedBitmap = outputBitmap
+            val sourceBitmap = obtainBitmap(sourceBitmapBuffer, paddedWidth, height).also {
+                sourceBitmapBuffer = it
+            }
+            sourceBitmap.copyPixelsFromBuffer(buffer)
 
-            val output = frameOutput
-            output.reset()
-            val jpegQuality = if (gameModeEnabled) GAME_JPEG_QUALITY else NORMAL_JPEG_QUALITY
-            val maxFrameBytes = if (gameModeEnabled) GAME_MAX_FRAME_BYTES else NORMAL_MAX_FRAME_BYTES
-            outputBitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality, output)
-            var bytes = output.toByteArray()
-
-            if (bytes.size > maxFrameBytes) {
-                output.reset()
-                outputBitmap.compress(Bitmap.CompressFormat.JPEG, 45, output)
-                bytes = output.toByteArray()
+            val scale = min(1f, profile.maxImageSide.toFloat() / max(width, height).toFloat())
+            val outputWidth = (width * scale).roundToInt().coerceAtLeast(1)
+            val outputHeight = (height * scale).roundToInt().coerceAtLeast(1)
+            val outputBitmap = obtainBitmap(outputBitmapBuffer, outputWidth, outputHeight).also {
+                outputBitmapBuffer = it
             }
 
-            if (bytes.size <= maxFrameBytes) {
-                latestCapturedFrame = CapturedFrame(
-                    Base64.encodeToString(bytes, Base64.NO_WRAP),
-                    System.currentTimeMillis()
-                )
+            // Crop row-stride padding and scale in one draw into a reusable target bitmap.
+            frameCanvas.setBitmap(outputBitmap)
+            frameCanvas.drawColor(Color.BLACK)
+            frameCanvas.drawBitmap(
+                sourceBitmap,
+                Rect(0, 0, width, height),
+                Rect(0, 0, outputWidth, outputHeight),
+                framePaint
+            )
+            frameCanvas.setBitmap(null)
+
+            frameOutput.reset()
+            outputBitmap.compress(Bitmap.CompressFormat.JPEG, profile.jpegQuality, frameOutput)
+            var bytes = frameOutput.toByteArray()
+
+            if (bytes.size > profile.maxFrameBytes) {
+                frameOutput.reset()
+                val fallbackQuality = (profile.jpegQuality - 14).coerceAtLeast(35)
+                outputBitmap.compress(Bitmap.CompressFormat.JPEG, fallbackQuality, frameOutput)
+                bytes = frameOutput.toByteArray()
             }
+
+            if (bytes.size > profile.maxFrameBytes) {
+                framesDroppedOversize += 1
+                publishCaptureMetrics(active = true)
+                return
+            }
+
+            val capturedAt = System.currentTimeMillis()
+            latestCapturedFrame = CapturedFrame(
+                Base64.encodeToString(bytes, Base64.NO_WRAP),
+                capturedAt
+            )
+            framesCaptured += 1
+            lastFrameBytes = bytes.size
+            lastFrameAtMs = capturedAt
+            frameTimesMs.addLast(nowElapsedMs)
+            while (frameTimesMs.isNotEmpty() && nowElapsedMs - frameTimesMs.first() > FPS_WINDOW_MS) {
+                frameTimesMs.removeFirst()
+            }
+
+            val encodeMs = (SystemClock.elapsedRealtimeNanos() - startedAtNs) / 1_000_000.0
+            averageEncodeMs = if (framesCaptured == 1L) encodeMs
+                else averageEncodeMs * 0.85 + encodeMs * 0.15
+            publishCaptureMetrics(active = true)
         } catch (_: Exception) {
+            encodeFailures += 1
+            publishCaptureMetrics(active = true)
             // Keep the last successfully captured frame; do not crash the service.
         } finally {
             image?.close()
-            if (encodedBitmap !== paddedBitmap) encodedBitmap?.recycle()
-            paddedBitmap?.recycle()
         }
+    }
+
+    private fun obtainBitmap(current: Bitmap?, width: Int, height: Int): Bitmap {
+        if (current != null && !current.isRecycled && current.width == width && current.height == height) {
+            return current
+        }
+        if (current != null && !current.isRecycled) current.recycle()
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun releaseFrameBuffers() {
+        frameCanvas.setBitmap(null)
+        sourceBitmapBuffer?.let { if (!it.isRecycled) it.recycle() }
+        outputBitmapBuffer?.let { if (!it.isRecycled) it.recycle() }
+        sourceBitmapBuffer = null
+        outputBitmapBuffer = null
+    }
+
+    private fun resetCaptureMetrics() {
+        framesCaptured = 0L
+        framesThrottled = 0L
+        framesDroppedOversize = 0L
+        encodeFailures = 0L
+        lastFrameBytes = 0
+        lastFrameAtMs = 0L
+        averageEncodeMs = 0.0
+        frameTimesMs.clear()
+        lastFrameProcessedAt.set(0L)
+        publishCaptureMetrics(active = true)
+    }
+
+    private fun publishCaptureMetrics(active: Boolean) {
+        val profile = captureProfile
+        val now = SystemClock.elapsedRealtime()
+        while (frameTimesMs.isNotEmpty() && now - frameTimesMs.first() > FPS_WINDOW_MS) {
+            frameTimesMs.removeFirst()
+        }
+        val measuredFps = if (frameTimesMs.size >= 2) {
+            val elapsed = frameTimesMs.last() - frameTimesMs.first()
+            if (elapsed > 0L) (frameTimesMs.size - 1) * 1000.0 / elapsed else 0.0
+        } else 0.0
+
+        publishedMetrics = CaptureMetrics(
+            active = active,
+            profile = profile.wireName,
+            targetIntervalMs = profile.frameIntervalMs,
+            measuredFps = measuredFps,
+            framesCaptured = framesCaptured,
+            framesThrottled = framesThrottled,
+            framesDroppedOversize = framesDroppedOversize,
+            encodeFailures = encodeFailures,
+            averageEncodeMs = averageEncodeMs,
+            lastFrameBytes = lastFrameBytes,
+            lastFrameAtMs = lastFrameAtMs
+        )
     }
 
     private fun buildNotification(): Notification {
@@ -330,9 +426,11 @@ class ScreenCaptureService : Service() {
         }
         projection = null
 
+        workerHandler?.post { releaseFrameBuffers() }
         workerThread?.quitSafely()
         workerThread = null
         workerHandler = null
+        publishCaptureMetrics(active = false)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -357,19 +455,38 @@ class ScreenCaptureService : Service() {
         private const val ACTION_STOP = "ai.zuno.control.capture.STOP"
         private const val CHANNEL_ID = "zuno_screen_capture"
         private const val NOTIFICATION_ID = 4201
-        private const val NORMAL_MAX_IMAGE_SIDE = 1440
-        private const val NORMAL_MAX_FRAME_BYTES = 1_500_000
-        private const val NORMAL_JPEG_QUALITY = 68
-        private const val NORMAL_FRAME_INTERVAL_MS = 250L
-        private const val GAME_MAX_IMAGE_SIDE = 960
-        private const val GAME_MAX_FRAME_BYTES = 700_000
-        private const val GAME_JPEG_QUALITY = 48
-        private const val GAME_FRAME_INTERVAL_MS = 140L
-        @Volatile private var gameModeEnabled = false
+        private const val FPS_WINDOW_MS = 3_000L
 
-        fun setGameMode(enabled: Boolean) {
-            gameModeEnabled = enabled
+        @Volatile private var captureProfile = CaptureProfile.BALANCED
+        @Volatile private var publishedMetrics = CaptureMetrics(
+            active = false,
+            profile = CaptureProfile.BALANCED.wireName,
+            targetIntervalMs = CaptureProfile.BALANCED.frameIntervalMs,
+            measuredFps = 0.0,
+            framesCaptured = 0L,
+            framesThrottled = 0L,
+            framesDroppedOversize = 0L,
+            encodeFailures = 0L,
+            averageEncodeMs = 0.0,
+            lastFrameBytes = 0,
+            lastFrameAtMs = 0L
+        )
+
+        fun setCaptureProfile(profile: CaptureProfile) {
+            captureProfile = profile
         }
+
+        fun currentProfile(): CaptureProfile = captureProfile
+
+        fun metrics(): CaptureMetrics {
+            val current = publishedMetrics
+            val profile = captureProfile
+            return current.copy(
+                profile = profile.wireName,
+                targetIntervalMs = profile.frameIntervalMs
+            )
+        }
+
         private const val MAX_FRAME_AGE_MS = 3_000L
 
         private data class CapturedFrame(val data: String, val capturedAt: Long)
@@ -381,4 +498,4 @@ class ScreenCaptureService : Service() {
             return frame.data to frame.capturedAt
         }
     }
-}
+}}
