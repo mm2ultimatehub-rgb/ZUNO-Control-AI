@@ -37,6 +37,21 @@ test("session capacity is bounded", () => {
   assert.throws(() => sessions.create(), /LIVE_STREAM_CAPACITY_REACHED/);
 });
 
+
+test("offer and ICE messages are buffered until the browser viewer joins", () => {
+  const sessions = new LiveStreamSessions();
+  const created = sessions.create();
+  assert.equal(sessions.relayToViewer(created.sessionId, { type: "offer", sdp: "offer-sdp" }), true);
+  assert.equal(sessions.relayToViewer(created.sessionId, { type: "ice", candidate: "candidate" }), true);
+  const viewer = fakeSocket();
+  const sent: string[] = [];
+  viewer.send = ((value: string) => { sent.push(value); }) as WebSocket["send"];
+  assert.equal(sessions.attachViewer(created.sessionId, created.viewerToken, viewer), true);
+  assert.equal(sent.length, 2);
+  assert.match(sent[0], /offer-sdp/);
+  assert.match(sent[1], /candidate/);
+});
+
 test("relay rejects oversized payloads and sends bounded messages", () => {
   const sessions = new LiveStreamSessions();
   const created = sessions.create();
