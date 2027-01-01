@@ -757,10 +757,11 @@ class ZunoAccessibilityService : AccessibilityService() {
         val currentRoot = rootInActiveWindow ?: return failure("NO_ACTIVE_WINDOW")
         if (
             System.currentTimeMillis() - lastSnapshotAt > NODE_TTL_MS ||
-            currentRoot.packageName?.toString() != lastSnapshotPackage
+            currentRoot.packageName?.toString() != lastSnapshotPackage ||
+            lastScreenActivityAt > lastSnapshotAt
         ) {
             nodeCache.clear()
-            return failure("STALE_NODE_ID: request get_ui_tree again.")
+            return failure("STALE_NODE_ID: the screen changed or the UI tree expired; request get_ui_tree again.")
         }
         val node = nodeCache[id] ?: return failure("STALE_NODE_ID: request get_ui_tree again.")
         if (!node.refresh()) {
