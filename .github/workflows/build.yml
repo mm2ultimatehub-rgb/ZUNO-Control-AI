@@ -29,6 +29,8 @@ jobs:
   android:
     name: Android signed APK build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       KEYSTORE_B64: ${{ secrets.KEYSTORE }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -82,9 +84,22 @@ jobs:
       - name: Assemble signed release APK
         working-directory: android
         run: gradle :app:assembleRelease
-      - name: Upload signed release APK
+      - name: Upload signed release APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: zuno-control-ai-signed-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+      - name: Publish direct APK download
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zuno-control-ai-build-${{ github.run_number }}
+          name: ZUNO Control AI build ${{ github.run_number }}
+          body: |
+            Signed Android APK for ZUNO Control AI.
+
+            Download **ZUNO-Control-AI.apk** below and install it directly. No ZIP extraction is needed.
+          files: android/app/build/outputs/apk/release/app-release.apk
+          fail_on_unmatched_files: true
+          make_latest: true
