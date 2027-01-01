@@ -105,7 +105,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
 
   server.tool(
     "batch_actions",
-    "Run one to four pre-planned Android actions sequentially in a single device round trip. Use only when the next actions are already known and do not require inspecting the screen between steps. Stops at the first failure and returns per-step timing and results. Existing Android permission checks, password-field blocking, stale-screen protections, and high-impact confirmation prompts still apply.",
+    "Run one to four pre-planned Android actions sequentially in a single device round trip. Use only when the next actions are already known and do not require inspecting the screen between steps. Stops at the first failure and returns per-step timing and results. Android serializes other incoming device requests behind the active batch and rejects overlapping batches. Existing Android permission checks, password-field blocking, stale-screen protections, and high-impact confirmation prompts still apply.",
     {
       actions: z.array(z.object({
         action: z.enum(batchActionNames),
