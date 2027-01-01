@@ -309,6 +309,9 @@ class ZunoAccessibilityService : AccessibilityService() {
             val quiet = args.optLong("quiet_ms", 220L).coerceIn(120L, 1000L)
             val poll = args.optLong("poll_ms", 50L).coerceIn(40L, 200L)
             scheduleStableScreenResponse(timeout, quiet, poll, actionTask)
+        } else if (action == "screen_read") {
+            val timeout = if (gameModeEnabled) GAME_SCREEN_READ_WAIT_MS else SCREEN_READ_WAIT_MS
+            scheduleScreenReadResponse(timeout, actionTask)
         } else if (action == "screen_burst") {
             // Collect frames away from the main thread so capture never blocks UI or gestures.
             Thread({
@@ -521,13 +524,13 @@ class ZunoAccessibilityService : AccessibilityService() {
             "open_app" -> openApp(args.optString("package_name"))
             "open_app_settings" -> openAppSettings(args.optString("package_name"))
             "wait_for_screen" -> success(readUiTree())
-            "screen_read" -> readScreenImage()
+            "screen_read" -> readScreenImage(waitForFresh = false)
             else -> failure("UNKNOWN_ACTION")
         }
     }
 
 
-    private fun readScreenImage(waitForFresh: Boolean = true): JSONObject {
+    private fun readScreenImage(waitForFresh: Boolean = false): JSONObject {
         var frame = ScreenCaptureService.latestFrame()
         if (waitForFresh) {
             for (attempt in 0 until 3) {
@@ -603,6 +606,32 @@ class ZunoAccessibilityService : AccessibilityService() {
             }
         }
         mainHandler.postDelayed(check, minOf(100L, pollMs))
+    }
+
+    /**
+     * Wait for a usable captured frame without sleeping on Android's main thread.
+     * The looper remains free to process touches and Accessibility events while
+     * the capture worker produces the next frame.
+     */
+    private fun scheduleScreenReadResponse(timeoutMs: Long, action: () -> Unit) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        val check = object : Runnable {
+            override fun run() {
+                val now = System.currentTimeMillis()
+                val frame = ScreenCaptureService.latestFrame()
+                val frameAge = frame?.let { now - it.second } ?: Long.MAX_VALUE
+                val fresh = frame != null &&
+                    frameAge in 0..2_500L &&
+                    lastScreenActivityAt <= frame.second
+                if (fresh || now >= deadline) {
+                    action()
+                } else {
+                    val remaining = (deadline - now).coerceAtLeast(1L)
+                    mainHandler.postDelayed(this, minOf(SCREEN_READ_POLL_MS, remaining))
+                }
+            }
+        }
+        mainHandler.post(check)
     }
 
     private fun readUiTree(): JSONObject {
@@ -1345,6 +1374,9 @@ class ZunoAccessibilityService : AccessibilityService() {
         private const val NODE_TTL_MS = 3_000L
         private const val BATCH_TIMEOUT_MS = 12_000L
         private const val BATCH_STEP_YIELD_MS = 90L
+        private const val SCREEN_READ_WAIT_MS = 400L
+        private const val GAME_SCREEN_READ_WAIT_MS = 250L
+        private const val SCREEN_READ_POLL_MS = 35L
         private val HIGH_IMPACT_LABEL = Regex(
             "\\b(send|publish|purchase|buy|pay|payment|transfer|delete|remove|erase|wipe|factory reset|reset device|submit|place order|cancel subscription|log out|sign out|revoke access|disable account|gönder|göndər|paylaş|paylas|satın al|satın al|öde|ödə|ödeme|ödəniş|köçür|sil|kaldır|qaldır|temizle|təmizlə|sıfırla|sifirla|sıfırla|fabrika ayarları|zavod ayarları|yayınla|dərc et|sifariş et|sipariş ver|aboneliği iptal et|abunəliyi ləğv et|çıkış yap|çıxış|erişimi iptal et|girişi ləğv et|hesabı devre dışı bırak|hesabı bağla|отправить|опубликовать|купить|оплатить|перевод|удалить|стереть|сброс|заводские настройки|отменить подписку|выйти|отключить аккаунт)\\b",
             RegexOption.IGNORE_CASE
