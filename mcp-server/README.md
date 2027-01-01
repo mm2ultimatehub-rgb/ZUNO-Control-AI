@@ -17,6 +17,7 @@ The Android pairing secret and the AI-client secret must be different. Never pas
 
 - `device_status` reports whether the Android WebSocket is connected and whether its 15-second heartbeat is recent.
 - `screen_read` returns the newest available screenshot from an Android screen-sharing session approved by the device owner.
+- `inspect_screen` returns a screenshot and the accessibility UI tree together in one device request, and flags if the screen changes while inspection is running.
 - `screen_watch` asks the phone to collect 2–4 unique, timestamped frames locally in the background and returns them in one device round trip. This removes repeated request/response overhead between individual frames. It remains a bounded frame burst, not a continuous video stream.
 
 Normal screen capture now targets 250 ms at up to 1280 px; game mode targets 120 ms at 960 px with smaller JPEG payloads. These are capture intervals, not guaranteed AI response rates.\n\nStart screen sharing on the Android device before calling either screenshot tool. Stop sharing when visual inspection is no longer needed.
