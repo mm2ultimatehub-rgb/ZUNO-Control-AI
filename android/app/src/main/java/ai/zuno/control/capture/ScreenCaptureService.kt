@@ -140,6 +140,7 @@ class ScreenCaptureService : Service() {
             onState = { state ->
                 BridgeUiState.updateCapture("Canlı aktarım · $state")
                 if (state == "closed" && liveStreamSessionId == sessionId) {
+                    BridgeUiState.updateCapture("Ekran paylaşımı kapalı")
                     liveStreamController = null
                     liveStreamSessionId = null
                     ZunoAccessibilityService.sendLiveStreamStatus(sessionId, "closed")
