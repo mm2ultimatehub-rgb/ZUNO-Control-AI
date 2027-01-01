@@ -60,14 +60,22 @@ class MainActivity : ComponentActivity() {
         BridgeUiState.updateVoice(if (granted) "Mikrofon izni verildi · bota dokunup konuş" else "Mikrofon izni verilmedi")
     }
 
+    @Volatile private var pendingLiveStreamSessionId: String? = null
+
     private val screenCapturePermission = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
+            val streamSessionId = pendingLiveStreamSessionId
+            pendingLiveStreamSessionId = null
             val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+                if (!streamSessionId.isNullOrBlank()) {
+                    action = ScreenCaptureService.ACTION_START_LIVE_STREAM
+                    putExtra(ScreenCaptureService.EXTRA_STREAM_SESSION_ID, streamSessionId)
+                }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent)
@@ -75,6 +83,11 @@ class MainActivity : ComponentActivity() {
                 startService(serviceIntent)
             }
         } else {
+            val deniedSession = pendingLiveStreamSessionId
+            pendingLiveStreamSessionId = null
+            if (!deniedSession.isNullOrBlank()) {
+                ZunoAccessibilityService.sendLiveStreamStatus(deniedSession, "permission_denied")
+            }
             BridgeUiState.updateCapture("Ekran paylaşımı izni verilmedi")
         }
     }
@@ -94,8 +107,15 @@ class MainActivity : ComponentActivity() {
     private fun handleBotIntent(intent: Intent?) {
         when (intent?.action) {
             ACTION_START_SCREEN_SHARE -> launchScreenCapturePrompt()
+            ACTION_START_LIVE_STREAM -> requestLiveStream(intent.getStringExtra(EXTRA_STREAM_SESSION_ID).orEmpty())
             ACTION_REQUEST_MICROPHONE -> microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
         }
+    }
+
+    fun requestLiveStream(sessionId: String) {
+        if (sessionId.isBlank()) return
+        pendingLiveStreamSessionId = sessionId
+        launchScreenCapturePrompt()
     }
 
     fun requestScreenCapture() {
@@ -125,6 +145,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_START_SCREEN_SHARE = "ai.zuno.control.action.START_SCREEN_SHARE"
+        const val ACTION_START_LIVE_STREAM = "ai.zuno.control.action.START_LIVE_STREAM"
+        const val EXTRA_STREAM_SESSION_ID = "ai.zuno.control.action.STREAM_SESSION_ID"
         const val ACTION_REQUEST_MICROPHONE = "ai.zuno.control.action.REQUEST_MICROPHONE"
     }
 }
