@@ -1004,7 +1004,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         if (!dispatchGestureAndWait(gesture, duration + 1200L)) {
             return failure("GESTURE_NOT_COMPLETED: Android did not confirm the swipe.")
         }
-        return success(JSONObject().put("accepted", true).put("performed", true).put("verification_required", true))
+        return success(JSONObject().put("accepted", true).put("performed", true))
     }
 
     private fun setGameMode(enabled: Boolean): JSONObject {
