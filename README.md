@@ -21,7 +21,7 @@ Current development version: **0.9.2**.
 - Download HTTPS files to Android Downloads using the system DownloadManager; check progress and open completed files.
 - Start the Android system installer for a completed APK. Unknown-source permission and final installation confirmation remain explicit Android user actions.
 - Run up to four pre-planned Android actions in one device round trip with `batch_actions`; execution stops safely at the first failed step. Routine clicks no longer request a redundant screen-tree snapshot after Android has already confirmed them.
-- Game mode captures smaller frames every 120 ms and supports paired simultaneous touches for movement plus aim/attack controls.
+- Normal screen capture updates every 250 ms; game mode updates every 120 ms using smaller frames and supports paired simultaneous touches for movement plus aim/attack controls.
 
 ## Owner permissions and safety
 
