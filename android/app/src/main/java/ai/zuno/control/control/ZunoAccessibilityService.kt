@@ -46,6 +46,10 @@ class ZunoAccessibilityService : AccessibilityService() {
     @Volatile private var reconnectToken: String? = null
     @Volatile private var reconnectAttempts = 0
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Serialize remote commands around batches so independent requests cannot interleave steps.
+    private val requestDispatchLock = Any()
+    private val deferredDeviceRequests = java.util.ArrayDeque<() -> Unit>()
+    private val batchInProgress = AtomicBoolean(false)
     private val gestureCallbackThreadDelegate = lazy {
         android.os.HandlerThread("ZunoGestureCallbacks").also { it.start() }
     }
@@ -304,58 +308,130 @@ class ZunoAccessibilityService : AccessibilityService() {
             if (socket === deviceSocket) socket.send(response.toString())
         }
 
-        if (action == "wait_for_screen") {
-            val timeout = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
-            val quiet = args.optLong("quiet_ms", 220L).coerceIn(120L, 1000L)
-            val poll = args.optLong("poll_ms", 50L).coerceIn(40L, 200L)
-            scheduleStableScreenResponse(timeout, quiet, poll, actionTask)
-        } else if (action == "screen_read") {
-            val timeout = if (gameModeEnabled) GAME_SCREEN_READ_WAIT_MS else SCREEN_READ_WAIT_MS
-            scheduleScreenReadResponse(timeout, actionTask)
-        } else if (action == "screen_burst") {
-            // Collect frames away from the main thread so capture never blocks UI or gestures.
-            Thread({
-                val response = try {
-                    val result = captureScreenBurst(args)
-                    JSONObject()
-                        .put("type", "response")
-                        .put("id", id)
-                        .put("ok", result.optBoolean("ok"))
-                        .put("data", result.opt("data") ?: JSONObject.NULL)
-                        .put("error", result.opt("error") ?: JSONObject.NULL)
-                } catch (error: Exception) {
-                    JSONObject()
-                        .put("type", "response")
-                        .put("id", id)
-                        .put("ok", false)
-                        .put("error", error.message ?: "SCREEN_BURST_FAILED")
+        if (action == "batch_actions") {
+            val acquired = synchronized(requestDispatchLock) {
+                if (batchInProgress.get()) {
+                    false
+                } else {
+                    batchInProgress.set(true)
+                    true
                 }
-                if (socket === deviceSocket) socket.send(response.toString())
-            }, "ZunoScreenBurst").start()
-        } else if (action == "batch_actions") {
-            // Run the sequence on a worker thread, but dispatch each Android
-            // accessibility operation to the main looper separately.
-            Thread({
-                val response = try {
-                    val result = batchActions(args)
-                    JSONObject()
-                        .put("type", "response")
-                        .put("id", id)
-                        .put("ok", result.optBoolean("ok"))
-                        .put("data", result.opt("data") ?: JSONObject.NULL)
-                        .put("error", result.opt("error") ?: JSONObject.NULL)
-                } catch (error: Exception) {
-                    JSONObject()
-                        .put("type", "response")
-                        .put("id", id)
-                        .put("ok", false)
-                        .put("error", error.message ?: "BATCH_ACTIONS_FAILED")
-                }
-                if (socket === deviceSocket) socket.send(response.toString())
-            }, "ZunoBatchActions").start()
-        } else {
-            mainHandler.post { actionTask() }
+            }
+            if (!acquired) {
+                sendSocketError(socket, id, "BATCH_ALREADY_RUNNING: wait for the current batch to finish.")
+                return
+            }
+
+            try {
+                Thread({
+                    try {
+                        val response = try {
+                            val result = batchActions(args)
+                            JSONObject()
+                                .put("type", "response")
+                                .put("id", id)
+                                .put("ok", result.optBoolean("ok"))
+                                .put("data", result.opt("data") ?: JSONObject.NULL)
+                                .put("error", result.opt("error") ?: JSONObject.NULL)
+                        } catch (error: Exception) {
+                            JSONObject()
+                                .put("type", "response")
+                                .put("id", id)
+                                .put("ok", false)
+                                .put("error", error.message ?: "BATCH_ACTIONS_FAILED")
+                        }
+                        if (socket === deviceSocket) socket.send(response.toString())
+                    } finally {
+                        finishBatchAndDrainRequests()
+                    }
+                }, "ZunoBatchActions").start()
+            } catch (error: Exception) {
+                finishBatchAndDrainRequests()
+                sendSocketError(socket, id, error.message ?: "BATCH_START_FAILED")
+            }
+            return
         }
+
+        val dispatchRequest = {
+            when (action) {
+                "wait_for_screen" -> {
+                    val timeout = args.optLong("timeout_ms", 1000L).coerceIn(500L, 5000L)
+                    val quiet = args.optLong("quiet_ms", 220L).coerceIn(120L, 1000L)
+                    val poll = args.optLong("poll_ms", 50L).coerceIn(40L, 200L)
+                    scheduleStableScreenResponse(timeout, quiet, poll, actionTask)
+                }
+                "screen_read" -> {
+                    val timeout = if (gameModeEnabled) GAME_SCREEN_READ_WAIT_MS else SCREEN_READ_WAIT_MS
+                    scheduleScreenReadResponse(timeout, actionTask)
+                }
+                "screen_burst" -> {
+                    // Frame collection stays off the UI thread; the request is still ordered after a batch.
+                    Thread({
+                        val response = try {
+                            val result = captureScreenBurst(args)
+                            JSONObject()
+                                .put("type", "response")
+                                .put("id", id)
+                                .put("ok", result.optBoolean("ok"))
+                                .put("data", result.opt("data") ?: JSONObject.NULL)
+                                .put("error", result.opt("error") ?: JSONObject.NULL)
+                        } catch (error: Exception) {
+                            JSONObject()
+                                .put("type", "response")
+                                .put("id", id)
+                                .put("ok", false)
+                                .put("error", error.message ?: "SCREEN_BURST_FAILED")
+                        }
+                        if (socket === deviceSocket) socket.send(response.toString())
+                    }, "ZunoScreenBurst").start()
+                }
+                else -> mainHandler.post { actionTask() }
+            }
+        }
+        dispatchOrQueueDuringBatch(socket, id, dispatchRequest)
+    }
+
+    private fun dispatchOrQueueDuringBatch(
+        socket: WebSocket,
+        requestId: String,
+        dispatch: () -> Unit
+    ) {
+        var queueFull = false
+        synchronized(requestDispatchLock) {
+            if (batchInProgress.get()) {
+                if (deferredDeviceRequests.size >= MAX_DEFERRED_DEVICE_REQUESTS) {
+                    queueFull = true
+                } else {
+                    deferredDeviceRequests.addLast(dispatch)
+                }
+            } else {
+                dispatch()
+            }
+        }
+        if (queueFull) {
+            sendSocketError(socket, requestId, "DEVICE_BUSY: too many requests are waiting behind a batch.")
+        }
+    }
+
+    private fun finishBatchAndDrainRequests() {
+        synchronized(requestDispatchLock) {
+            batchInProgress.set(false)
+            while (deferredDeviceRequests.isNotEmpty()) {
+                deferredDeviceRequests.removeFirst().invoke()
+            }
+        }
+    }
+
+    private fun sendSocketError(socket: WebSocket, requestId: String, error: String) {
+        if (socket !== deviceSocket) return
+        socket.send(
+            JSONObject()
+                .put("type", "response")
+                .put("id", requestId)
+                .put("ok", false)
+                .put("error", error)
+                .toString()
+        )
     }
 
     private fun captureScreenBurst(args: JSONObject): JSONObject {
@@ -1377,6 +1453,7 @@ class ZunoAccessibilityService : AccessibilityService() {
         private const val SCREEN_READ_WAIT_MS = 400L
         private const val GAME_SCREEN_READ_WAIT_MS = 250L
         private const val SCREEN_READ_POLL_MS = 35L
+        private const val MAX_DEFERRED_DEVICE_REQUESTS = 32
         private val HIGH_IMPACT_LABEL = Regex(
             "\\b(send|publish|purchase|buy|pay|payment|transfer|delete|remove|erase|wipe|factory reset|reset device|submit|place order|cancel subscription|log out|sign out|revoke access|disable account|gönder|göndər|paylaş|paylas|satın al|satın al|öde|ödə|ödeme|ödəniş|köçür|sil|kaldır|qaldır|temizle|təmizlə|sıfırla|sifirla|sıfırla|fabrika ayarları|zavod ayarları|yayınla|dərc et|sifariş et|sipariş ver|aboneliği iptal et|abunəliyi ləğv et|çıkış yap|çıxış|erişimi iptal et|girişi ləğv et|hesabı devre dışı bırak|hesabı bağla|отправить|опубликовать|купить|оплатить|перевод|удалить|стереть|сброс|заводские настройки|отменить подписку|выйти|отключить аккаунт)\\b",
             RegexOption.IGNORE_CASE
