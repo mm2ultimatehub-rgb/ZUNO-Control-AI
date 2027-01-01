@@ -26,7 +26,7 @@ object BridgeUiState {
 
     fun updateVoice(value: String) {
         mutableVoiceCommand.value = value
-        log("SES", value)
+        log("SES", "Sesli komut alındı")
     }
 
     fun log(category: String, message: String) {
