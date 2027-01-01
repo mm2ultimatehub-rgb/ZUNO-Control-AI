@@ -329,6 +329,7 @@ class ZunoAccessibilityService : AccessibilityService() {
                 failure("ACTION_NOT_PERFORMED: Android rejected the Back action.")
             }
             "open_app" -> openApp(args.optString("package_name"))
+            "open_app_settings" -> openAppSettings(args.optString("package_name"))
             "wait_for_screen" -> success(readUiTree())
             "screen_read" -> readScreenImage()
             else -> failure("UNKNOWN_ACTION")
@@ -958,6 +959,27 @@ class ZunoAccessibilityService : AccessibilityService() {
                 .put("installer_opened", true)
                 .put("user_confirmation_required", true)
                 .put("message", "Android system installer is open. Review the app details and confirm installation on the phone.")
+        )
+    }
+
+    private fun openAppSettings(packageName: String): JSONObject {
+        if (!PACKAGE_NAME.matches(packageName)) return failure("INVALID_PACKAGE_NAME")
+        try {
+            packageManager.getApplicationInfo(packageName, 0)
+        } catch (_: Exception) {
+            return failure("APP_NOT_INSTALLED: no installed application matches this exact package name.")
+        }
+        val settingsIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (settingsIntent.resolveActivity(packageManager) == null) return failure("APP_SETTINGS_UNAVAILABLE")
+        startActivity(settingsIntent)
+        return success(
+            JSONObject()
+                .put("opened", true)
+                .put("package_name", packageName)
+                .put("message", "Android app settings opened. The device owner must review and change permissions manually.")
         )
     }
 
