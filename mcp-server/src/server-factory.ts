@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.3" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.5" });
 
   function registerTool(
     name: string,
@@ -17,7 +17,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       if (validationError) {
         return { isError: true, content: [{ type: "text", text: validationError }] };
       }
-      const isDeviceAction = ["tap", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "open_google", "google_search"].includes(name);
+      const isDeviceAction = ["tap", "tap_by_label", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "open_google", "google_search"].includes(name);
       const actionStartedAt = Date.now();
       const result = await bridge.request(name, args);
       if (!result.ok) {
@@ -98,19 +98,19 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
   }
 
   const batchActionNames = [
-    "tap", "tap_at", "swipe", "long_press", "type_text",
+    "tap", "tap_by_label", "tap_at", "swipe", "long_press", "type_text",
     "press_back", "open_app", "open_app_settings", "open_url", "open_google",
     "google_search", "set_game_mode", "game_touch"
   ] as const;
 
   server.tool(
     "batch_actions",
-    "Run one to four pre-planned Android actions sequentially in a single device round trip. Use only when the next actions are already known and do not require inspecting the screen between steps. Stops at the first failure and returns per-step timing and results. Existing Android permission checks, password-field blocking, stale-screen protections, and high-impact confirmation prompts still apply.",
+    "Run one to eight pre-planned Android actions sequentially in a single device round trip. Use only when the next actions are already known and do not require inspecting the screen between steps. Stops at the first failure and returns per-step timing and results. Existing Android permission checks, password-field blocking, stale-screen protections, and high-impact confirmation prompts still apply.",
     {
       actions: z.array(z.object({
         action: z.enum(batchActionNames),
         args: z.record(z.string(), z.unknown()).default({})
-      })).min(1).max(4)
+      })).min(1).max(8)
     },
     async (rawArgs) => {
       const args = rawArgs as {
@@ -477,12 +477,42 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
     { download_id: z.number().int().positive() }
   );
   registerTool(
+    "tap_by_label",
+    "Find one visible, enabled, clickable Android control by its exact accessible label (or an explicitly requested substring) and tap it in one fresh-screen operation. Returns an ambiguity error instead of guessing when multiple controls match. Password and editable values remain excluded; high-impact actions still require on-device approval.",
+    {
+      label: z.string().min(1).max(120),
+      match: z.enum(["exact", "contains"]).default("exact")
+    }
+  );
+
+  registerTool(
     "wait_for_screen",
     "Wait until the Android screen has been quiet for a short configurable interval (or the timeout expires), then return a fresh accessibility tree. Routine action verification uses a faster 220 ms quiet window; raise it for animated screens before reusing node IDs.",
     {
       timeout_ms: z.number().int().min(500).max(5000).default(1000),
       quiet_ms: z.number().int().min(120).max(1000).default(220),
       poll_ms: z.number().int().min(40).max(200).default(50)
+    }
+  );
+
+  registerTool(
+    "wait_for_text",
+    "Wait for a visible accessible label or phrase to appear, polling the active Android UI without blocking its main thread. Returns the fresh matching nodes and UI tree when found, or found=false at timeout. Password and editable-field values are never exposed. Use after navigation, loading, or an expected screen transition.",
+    {
+      text: z.string().min(1).max(120),
+      match: z.enum(["exact", "contains"]).default("contains"),
+      timeout_ms: z.number().int().min(500).max(20_000).default(5000),
+      poll_ms: z.number().int().min(100).max(1000).default(250)
+    }
+  );
+
+  registerTool(
+    "assist_ad",
+    "Assist with a currently visible advertisement. Detects ad context from accessible labels and identifies only explicitly labeled Skip ad / Reklamı atla / localized skip controls or explicit Close ad / Dismiss ad controls. With auto_skip=true, waits up to wait_timeout_ms for one of those controls and taps it only when visible, enabled, and clickable. Never clicks sponsor links, ad creative, or generic unlabeled close icons, and never falsifies or bypasses an ad-view requirement. Requires the owner-approved app session. Image-only ads may need inspect_screen visual interpretation.",
+    {
+      auto_skip: z.boolean().default(false),
+      wait_timeout_ms: z.number().int().min(0).max(60_000).default(30_000),
+      poll_ms: z.number().int().min(250).max(1500).default(500)
     }
   );
 
