@@ -334,6 +334,12 @@ class ZunoAccessibilityService : AccessibilityService() {
             val quiet = args.optLong("quiet_ms", 220L).coerceIn(120L, 1000L)
             val poll = args.optLong("poll_ms", 50L).coerceIn(40L, 200L)
             scheduleStableScreenResponse(timeout, quiet, poll, actionTask)
+        } else if (action == "wait_for_text") {
+            val timeout = args.optLong("timeout_ms", 5000L).coerceIn(500L, 20_000L)
+            val poll = args.optLong("poll_ms", 250L).coerceIn(100L, 1000L)
+            scheduleTextWaitResponse(args, timeout, poll, actionTask)
+        } else if (action == "assist_ad") {
+            scheduleAdAssistResponse(args, actionTask)
         } else if (action == "screen_read") {
             val timeout = if (gameModeEnabled) GAME_SCREEN_READ_WAIT_MS else SCREEN_READ_WAIT_MS
             scheduleScreenReadResponse(timeout, actionTask)
@@ -425,12 +431,12 @@ class ZunoAccessibilityService : AccessibilityService() {
      */
     private fun batchActions(args: JSONObject): JSONObject {
         val steps = args.optJSONArray("actions") ?: return failure("INVALID_BATCH_ACTIONS")
-        if (steps.length() !in 1..4) {
-            return failure("INVALID_BATCH_SIZE: send between one and four actions.")
+        if (steps.length() !in 1..8) {
+            return failure("INVALID_BATCH_SIZE: send between one and eight actions.")
         }
 
         val allowedActions = setOf(
-            "tap", "tap_at", "swipe", "long_press", "type_text",
+            "tap", "tap_by_label", "tap_at", "swipe", "long_press", "type_text",
             "press_back", "open_app", "open_app_settings", "open_url", "open_google",
             "google_search", "set_game_mode", "game_touch"
         )
@@ -556,6 +562,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             "open_download" -> openDownload(args.optLong("download_id", -1L))
             "install_apk" -> installApk(args.optLong("download_id", -1L))
             "tap" -> tapNode(args.optString("node_id"))
+            "tap_by_label" -> tapByLabel(args)
             "tap_at" -> tapAt(args)
             "long_press" -> longPress(args)
             "swipe" -> swipe(args)
@@ -568,6 +575,8 @@ class ZunoAccessibilityService : AccessibilityService() {
             "open_app" -> openApp(args.optString("package_name"))
             "open_app_settings" -> openAppSettings(args.optString("package_name"))
             "wait_for_screen" -> success(readUiTree())
+            "wait_for_text" -> waitForText(args)
+            "assist_ad" -> assistAd(args)
             "screen_read" -> readScreenImage(waitForFresh = false)
             else -> failure("UNKNOWN_ACTION")
         }
@@ -721,6 +730,7 @@ class ZunoAccessibilityService : AccessibilityService() {
             .put("enabled", node.isEnabled)
             .put("editable", node.isEditable)
             .put("password", node.isPassword)
+            .put("visible", node.isVisibleToUser)
             .put("bounds", JSONObject()
                 .put("left", bounds.left)
                 .put("top", bounds.top)
@@ -885,6 +895,221 @@ class ZunoAccessibilityService : AccessibilityService() {
         val performed = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         if (!performed) return failure("ACTION_NOT_PERFORMED: Android returned false for accessibility click.")
         return success(JSONObject().put("performed", true).put("verifiedNode", id))
+    }
+
+    private fun tapByLabel(args: JSONObject): JSONObject {
+        val query = args.optString("label").trim().take(120)
+        if (query.isBlank()) return failure("INVALID_LABEL")
+        val matchMode = args.optString("match", "exact")
+        if (matchMode !in setOf("exact", "contains")) return failure("INVALID_MATCH_MODE")
+
+        val snapshot = readUiTree()
+        val matches = findUiNodes(snapshot, query, matchMode, clickableOnly = true)
+        if (matches.length() == 0) return failure("CONTROL_NOT_FOUND: no visible enabled clickable control matches the requested label.")
+        if (matches.length() > 1) {
+            return failure("AMBIGUOUS_CONTROL: multiple controls match. Use get_ui_tree and tap a specific fresh node ID.")
+        }
+        return tapNode(matches.optJSONObject(0)?.optString("id").orEmpty())
+    }
+
+    private fun waitForText(args: JSONObject): JSONObject {
+        val query = args.optString("text").trim().take(120)
+        if (query.isBlank()) return failure("INVALID_TEXT_QUERY")
+        val matchMode = args.optString("match", "contains")
+        if (matchMode !in setOf("exact", "contains")) return failure("INVALID_MATCH_MODE")
+        val snapshot = readUiTree()
+        val matches = findUiNodes(snapshot, query, matchMode, clickableOnly = false)
+        return success(
+            JSONObject()
+                .put("found", matches.length() > 0)
+                .put("query", query)
+                .put("match", matchMode)
+                .put("matches", matches)
+                .put("ui", snapshot)
+                .put("observedAt", System.currentTimeMillis())
+        )
+    }
+
+    private fun findUiNodes(
+        snapshot: JSONObject,
+        query: String,
+        matchMode: String,
+        clickableOnly: Boolean
+    ): JSONArray {
+        val output = JSONArray()
+        val nodes = snapshot.optJSONArray("nodes") ?: return output
+        for (index in 0 until nodes.length()) {
+            val node = nodes.optJSONObject(index) ?: continue
+            if (!node.optBoolean("visible", true)) continue
+            if (clickableOnly && (!node.optBoolean("clickable") || !node.optBoolean("enabled"))) continue
+            val candidates = listOf(node.optString("text"), node.optString("description"))
+                .filter { it.isNotBlank() }
+            val matched = candidates.any { value ->
+                if (matchMode == "exact") value.trim().equals(query, ignoreCase = true)
+                else value.contains(query, ignoreCase = true)
+            }
+            if (matched) output.put(node)
+        }
+        return output
+    }
+
+    private data class AdScan(
+        val adDetected: Boolean,
+        val signals: List<String>,
+        val skipNodeId: String?,
+        val skipLabel: String?,
+        val closeNodeId: String?,
+        val closeLabel: String?,
+        val countdown: String?
+    )
+
+    private fun scanAdState(): AdScan {
+        val snapshot = readUiTree()
+        val nodes = snapshot.optJSONArray("nodes") ?: JSONArray()
+        val visibleLabels = mutableListOf<String>()
+        val contextSignals = linkedSetOf<String>()
+        var skipNodeId: String? = null
+        var skipLabel: String? = null
+        var closeNodeId: String? = null
+        var closeLabel: String? = null
+        var countdown: String? = null
+
+        for (index in 0 until nodes.length()) {
+            val node = nodes.optJSONObject(index) ?: continue
+            if (!node.optBoolean("visible", true)) continue
+            val text = node.optString("text").trim()
+            val description = node.optString("description").trim()
+            val label = listOf(text, description).filter { it.isNotBlank() }.joinToString(" ")
+            if (label.isBlank()) continue
+            visibleLabels.add(label)
+
+            AD_CONTEXT_LABEL.findAll(label).forEach { contextSignals.add(it.value.lowercase()) }
+            if (countdown == null && AD_COUNTDOWN_LABEL.containsMatchIn(label)) countdown = label.take(80)
+
+            if (!node.optBoolean("clickable") || !node.optBoolean("enabled")) continue
+            if (skipNodeId == null && AD_SKIP_LABEL.matches(label)) {
+                skipNodeId = node.optString("id")
+                skipLabel = label.take(80)
+            }
+            if (closeNodeId == null && AD_CLOSE_LABEL.matches(label)) {
+                closeNodeId = node.optString("id")
+                closeLabel = label.take(80)
+            }
+        }
+
+        val adDetected = visibleLabels.any { AD_CONTEXT_LABEL.containsMatchIn(it) }
+        return AdScan(
+            adDetected = adDetected,
+            signals = contextSignals.take(4),
+            skipNodeId = if (adDetected) skipNodeId else null,
+            skipLabel = if (adDetected) skipLabel else null,
+            closeNodeId = if (adDetected) closeNodeId else null,
+            closeLabel = if (adDetected) closeLabel else null,
+            countdown = countdown
+        )
+    }
+
+    private fun assistAd(args: JSONObject): JSONObject {
+        val scan = scanAdState()
+        val autoSkip = args.optBoolean("auto_skip", false)
+        val timedOut = args.optBoolean("_wait_timed_out", false)
+        val summary = JSONObject()
+            .put("adDetected", scan.adDetected)
+            .put("signals", JSONArray(scan.signals))
+            .put("skipAvailable", scan.skipNodeId != null)
+            .put("closeAvailable", scan.closeNodeId != null)
+            .put("countdown", scan.countdown ?: JSONObject.NULL)
+            .put("autoSkip", autoSkip)
+
+        if (!scan.adDetected) {
+            return success(summary.put("status", "no_ad_detected"))
+        }
+
+        if (autoSkip && scan.skipNodeId != null) {
+            val result = tapNode(scan.skipNodeId)
+            if (!result.optBoolean("ok")) return result
+            return success(
+                summary
+                    .put("status", "skip_clicked")
+                    .put("matchedControl", scan.skipLabel ?: "Skip ad")
+                    .put("message", "An explicit, enabled ad-skip control was clicked. Inspect the screen to verify the result.")
+            )
+        }
+
+        if (autoSkip && scan.closeNodeId != null) {
+            val result = tapNode(scan.closeNodeId)
+            if (!result.optBoolean("ok")) return result
+            return success(
+                summary
+                    .put("status", "ad_dismissed")
+                    .put("matchedControl", scan.closeLabel ?: "Close ad")
+                    .put("message", "An explicitly labeled close-ad control was clicked. Inspect the screen to verify the result.")
+            )
+        }
+
+        val status = when {
+            timedOut -> "wait_timed_out"
+            scan.skipNodeId != null -> "skip_available"
+            scan.closeNodeId != null -> "close_available"
+            autoSkip -> "waiting_for_skip_or_close"
+            else -> "ad_detected_no_skip_control"
+        }
+        return success(
+            summary
+                .put("status", status)
+                .put("message", "ZUNO will not tap sponsor links or ad content. It only recognizes explicit skip-ad or close-ad controls.")
+        )
+    }
+
+    private fun scheduleTextWaitResponse(
+        args: JSONObject,
+        timeoutMs: Long,
+        pollMs: Long,
+        action: () -> Unit
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        val check = object : Runnable {
+            override fun run() {
+                val query = args.optString("text").trim().take(120)
+                val mode = args.optString("match", "contains")
+                val snapshot = readUiTree()
+                val found = query.isNotBlank() &&
+                    findUiNodes(snapshot, query, mode, clickableOnly = false).length() > 0
+                val now = System.currentTimeMillis()
+                if (found || now >= deadline) {
+                    action()
+                } else {
+                    mainHandler.postDelayed(this, minOf(pollMs, (deadline - now).coerceAtLeast(1L)))
+                }
+            }
+        }
+        mainHandler.post(check)
+    }
+
+    private fun scheduleAdAssistResponse(args: JSONObject, action: () -> Unit) {
+        val autoSkip = args.optBoolean("auto_skip", false)
+        val timeoutMs = args.optLong("wait_timeout_ms", 30_000L).coerceIn(0L, 60_000L)
+        if (!autoSkip || timeoutMs == 0L) {
+            action()
+            return
+        }
+        val pollMs = args.optLong("poll_ms", 500L).coerceIn(250L, 1500L)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        val check = object : Runnable {
+            override fun run() {
+                val scan = scanAdState()
+                val now = System.currentTimeMillis()
+                if (!scan.adDetected || scan.skipNodeId != null || scan.closeNodeId != null || now >= deadline) {
+                    if (now >= deadline && scan.adDetected && scan.skipNodeId == null && scan.closeNodeId == null) {
+                        args.put("_wait_timed_out", true)
+                    }
+                    action()
+                } else {
+                    mainHandler.postDelayed(this, minOf(pollMs, (deadline - now).coerceAtLeast(1L)))
+                }
+            }
+        }
+        mainHandler.post(check)
     }
 
     private fun nodeOwnLabel(node: AccessibilityNodeInfo): String =
@@ -1474,8 +1699,20 @@ class ZunoAccessibilityService : AccessibilityService() {
         private const val MAX_DEPTH = 18
         private const val MAX_TEXT_LENGTH = 240
         private const val NODE_TTL_MS = 3_000L
-        private const val BATCH_TIMEOUT_MS = 12_000L
-        private const val BATCH_STEP_YIELD_MS = 90L
+        private const val BATCH_TIMEOUT_MS = 20_000L
+        private const val BATCH_STEP_YIELD_MS = 110L
+        private val AD_CONTEXT_LABEL = Regex(
+            """(?i)(\badvertisement\b|\bsponsored\b|\bads?\b|reklam|реклам|объявлен)"""
+        )
+        private val AD_SKIP_LABEL = Regex(
+            """(?i)^(skip(\s+(ad|ads|video))?|skip this ad|reklamı atla|reklami atla|reklamı geç|reklami gec|reklamı keç|рекламу пропустить|пропустить рекламу|пропустить объявление)(\s*[:(].*)?$"""
+        )
+        private val AD_CLOSE_LABEL = Regex(
+            """(?i)^(close ad|dismiss ad|close advertisement|reklamı kapat|reklami kapat|рекламу закрыть|закрыть рекламу)$"""
+        )
+        private val AD_COUNTDOWN_LABEL = Regex(
+            """(?i)(skip|atla|geç|keç|пропустить).{0,24}\b\d{1,2}\s*(s|sec|seconds|sn|saniye|секунд)"""
+        )
         private const val SCREEN_READ_WAIT_MS = 400L
         private const val GAME_SCREEN_READ_WAIT_MS = 250L
         private const val SCREEN_READ_POLL_MS = 35L
