@@ -977,23 +977,26 @@ class ZunoAccessibilityService : AccessibilityService() {
         for (index in 0 until nodes.length()) {
             val node = nodes.optJSONObject(index) ?: continue
             if (!node.optBoolean("visible", true)) continue
-            val text = node.optString("text").trim()
-            val description = node.optString("description").trim()
-            val label = listOf(text, description).filter { it.isNotBlank() }.joinToString(" ")
-            if (label.isBlank()) continue
-            visibleLabels.add(label)
+            val candidates = listOf(node.optString("text").trim(), node.optString("description").trim())
+                .filter { it.isNotBlank() }
+            if (candidates.isEmpty()) continue
+            visibleLabels.addAll(candidates)
 
-            AD_CONTEXT_LABEL.findAll(label).forEach { contextSignals.add(it.value.lowercase()) }
-            if (countdown == null && AD_COUNTDOWN_LABEL.containsMatchIn(label)) countdown = label.take(80)
+            candidates.forEach { label ->
+                AD_CONTEXT_LABEL.findAll(label).forEach { contextSignals.add(it.value.lowercase()) }
+                if (countdown == null && AD_COUNTDOWN_LABEL.containsMatchIn(label)) countdown = label.take(80)
+            }
 
             if (!node.optBoolean("clickable") || !node.optBoolean("enabled")) continue
-            if (skipNodeId == null && AD_SKIP_LABEL.matches(label)) {
+            val skipMatch = candidates.firstOrNull { AD_SKIP_LABEL.matches(it) }
+            if (skipNodeId == null && skipMatch != null) {
                 skipNodeId = node.optString("id")
-                skipLabel = label.take(80)
+                skipLabel = skipMatch.take(80)
             }
-            if (closeNodeId == null && AD_CLOSE_LABEL.matches(label)) {
+            val closeMatch = candidates.firstOrNull { AD_CLOSE_LABEL.matches(it) }
+            if (closeNodeId == null && closeMatch != null) {
                 closeNodeId = node.optString("id")
-                closeLabel = label.take(80)
+                closeLabel = closeMatch.take(80)
             }
         }
 
@@ -1061,6 +1064,19 @@ class ZunoAccessibilityService : AccessibilityService() {
         )
     }
 
+    private fun isForegroundAutomationSessionApproved(): Boolean {
+        val foregroundPackage = rootInActiveWindow?.packageName?.toString()
+        if (!foregroundPackage.isNullOrBlank() && isSystemConfirmationUi(foregroundPackage)) return false
+        if (isAllowAllAppsAccessEnabled() || foregroundPackage.isNullOrBlank() || foregroundPackage == this.packageName) {
+            return true
+        }
+        val expiresAt = approvedAppSessions[foregroundPackage]
+        if (expiresAt != null && expiresAt > System.currentTimeMillis()) return true
+        approvedAppSessions.remove(foregroundPackage)
+        requestAppSessionApproval(foregroundPackage)
+        return false
+    }
+
     private fun scheduleTextWaitResponse(
         args: JSONObject,
         timeoutMs: Long,
@@ -1070,6 +1086,10 @@ class ZunoAccessibilityService : AccessibilityService() {
         val deadline = System.currentTimeMillis() + timeoutMs
         val check = object : Runnable {
             override fun run() {
+                if (!isForegroundAutomationSessionApproved()) {
+                    action()
+                    return
+                }
                 val query = args.optString("text").trim().take(120)
                 val mode = args.optString("match", "contains")
                 val snapshot = readUiTree()
@@ -1097,6 +1117,10 @@ class ZunoAccessibilityService : AccessibilityService() {
         val deadline = System.currentTimeMillis() + timeoutMs
         val check = object : Runnable {
             override fun run() {
+                if (!isForegroundAutomationSessionApproved()) {
+                    action()
+                    return
+                }
                 val scan = scanAdState()
                 val now = System.currentTimeMillis()
                 if (!scan.adDetected || scan.skipNodeId != null || scan.closeNodeId != null || now >= deadline) {
