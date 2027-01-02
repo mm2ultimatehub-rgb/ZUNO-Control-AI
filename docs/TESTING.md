@@ -23,6 +23,14 @@ This checklist is for development verification. A CI build does not replace test
 - [ ] Verify tap_at blocks a coordinate that falls on an obvious high-impact labelled button.
 - [ ] Verify a password field cannot be used by type_text.
 - [ ] Verify obvious high-impact action labels are blocked from remote tap.
+- [ ] Verify tap_by_label taps one unique visible enabled control and rejects ambiguous matches.
+- [ ] Verify wait_for_text returns as soon as the requested accessible phrase appears and reports found=false on timeout.
+- [ ] Verify assist_ad detects an explicit ad label and reports skip availability without tapping when auto_skip=false.
+- [ ] Verify assist_ad waits for an enabled explicit Skip ad control and only taps that control when auto_skip=true.
+- [ ] Verify assist_ad never taps a sponsor CTA, generic close icon, or a button without an ad context label.
+- [ ] Verify assist_ad times out cleanly when no skip/close control appears and never claims the ad-view requirement was bypassed.
+- [ ] Verify image-only ad screens are reported as an accessibility limitation and require fresh, owner-approved visual inspection.
+- [ ] Verify wait_for_text and assist_ad still require per-app session approval before reading another app.
 - [ ] Start MediaProjection, approve Android's prompt, call screen_read, and check that an image is returned.
 - [ ] Call screen_watch with 3 frames and verify timestamps are unique and increase in capture order.
 - [ ] Verify duplicate or delayed frames are skipped and partial observations include an explanation.
