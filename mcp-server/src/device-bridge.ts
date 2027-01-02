@@ -206,17 +206,22 @@ export class DeviceBridge {
     return null;
   }
 
-  async request(action: string, args: Record<string, unknown>): Promise<DeviceResult> {
+  async request(
+    action: string,
+    args: Record<string, unknown>,
+    timeoutMs = 15_000
+  ): Promise<DeviceResult> {
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       return { ok: false, error: "DEVICE_NOT_CONNECTED: connect the Android app first." };
     }
+    const boundedTimeoutMs = Math.min(90_000, Math.max(1_000, Math.floor(timeoutMs)));
     const id = randomUUID();
     return new Promise<DeviceResult>((resolve) => {
       const timeout = setTimeout(() => {
         this.pending.delete(id);
-        resolve({ ok: false, error: "DEVICE_REQUEST_TIMEOUT" });
-      }, 15_000);
+        resolve({ ok: false, error: "DEVICE_REQUEST_TIMEOUT after " + boundedTimeoutMs + " ms" });
+      }, boundedTimeoutMs);
       this.pending.set(id, { resolve, timeout });
       try {
         socket.send(JSON.stringify({ type: "request", id, action, args }));
