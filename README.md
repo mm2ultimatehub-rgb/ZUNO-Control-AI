@@ -2,7 +2,7 @@
 
 Native Android companion and authenticated MCP host for research, app navigation, downloads, file opening, and owner-approved device actions.
 
-Current development version: **0.9.5**.
+Current development version: **0.9.6**.
 
 ## Architecture
 

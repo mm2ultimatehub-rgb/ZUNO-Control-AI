@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DeviceBridge } from "./device-bridge.js";
 
 export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
-  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.5" });
+  const server = new McpServer({ name: "zuno-control-ai", version: "0.9.6" });
 
   function registerTool(
     name: string,
@@ -19,7 +19,12 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       }
       const isDeviceAction = ["tap", "tap_by_label", "tap_at", "swipe", "long_press", "type_text", "press_back", "open_app", "open_app_settings", "open_url", "open_google", "google_search"].includes(name);
       const actionStartedAt = Date.now();
-      const result = await bridge.request(name, args);
+      const requestTimeoutMs = name === "assist_ad"
+        ? 70_000
+        : name === "wait_for_text"
+          ? 25_000
+          : 15_000;
+      const result = await bridge.request(name, args, requestTimeoutMs);
       if (!result.ok) {
         if (isDeviceAction) {
           return {
@@ -116,7 +121,7 @@ export function createZunoMcpServer(bridge: DeviceBridge): McpServer {
       const args = rawArgs as {
         actions: Array<{ action: typeof batchActionNames[number]; args: Record<string, unknown> }>;
       };
-      const result = await bridge.request("batch_actions", { actions: args.actions });
+      const result = await bridge.request("batch_actions", { actions: args.actions }, 25_000);
       if (!result.ok) {
         return { isError: true, content: [{ type: "text", text: result.error }] };
       }
