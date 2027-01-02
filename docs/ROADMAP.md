@@ -37,3 +37,11 @@
 - [x] GitHub Actions build workflow for Android debug APK and MCP TypeScript
 - [ ] Signed release setup and versioned release APK artifacts
 - [ ] Tablet split-pane and landscape refinement
+
+## 0.6 — Advanced interaction
+- [x] Unique accessible-label control matching with ambiguity rejection
+- [x] Event-friendly wait-for-text polling for loading and navigation states
+- [x] Eight-step bounded action sequences that stop on the first failure
+- [x] Opt-in ad assistance for explicit Skip ad / Close ad controls, without sponsor clicks or view-condition bypasses
+- [ ] Visual-only ad recognition for canvas/video surfaces
+- [ ] Physical-device validation across YouTube, browser and reward-ad SDK examples
