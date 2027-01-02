@@ -33,8 +33,10 @@ Start screen sharing on the Android device before calling any screen tool. Stop 
 - `download_status`: inspect progress and completion using the returned download ID.
 - `open_download`: open a completed file with an installed compatible app.
 - `install_apk`: start the system installer for a completed APK. If Android's "Allow from this source" setting is off, ZUNO opens that settings page. The owner must enable it and later confirm installation in Android's installer. No silent install or permission bypass is possible.
-- `tap`, `tap_at`, `swipe`, and `long_press`: perform screen gestures; Android completion is checked before a gesture is reported as performed.
-- `batch_actions`: execute up to four pre-planned taps, swipes, text entries, Back actions, app launches, or searches using one phone round trip. It stops at the first error and preserves the individual actions’ validation and approval checks. Use it only when no screen inspection is needed between steps.
+- `tap`, `tap_by_label`, `tap_at`, `swipe`, and `long_press`: perform screen gestures. Label-based taps require one unique visible enabled control; ambiguous matches are rejected.
+- `wait_for_text`: wait for a phrase to appear in the accessible UI tree; this is useful for loading states and reliable screen transitions.
+- `assist_ad`: optionally wait for and tap an explicit, enabled Skip ad / Close ad control. It never clicks sponsor links or ad creative, does not use generic close icons, and does not bypass required ad viewing. Image-only ad screens need visual inspection.
+- `batch_actions`: execute up to eight pre-planned taps, swipes, text entries, Back actions, app launches, or searches using one phone round trip. It stops at the first error and preserves the individual actions’ validation and approval checks. Use it only when no screen inspection is needed between steps.
 
 For a typical APK task: search for the official publisher page, inspect the source and version, download its direct HTTPS APK link, poll `download_status`, then call `install_apk` and let the owner review the Android installer. Avoid third-party mirrors when an official source exists.
 
